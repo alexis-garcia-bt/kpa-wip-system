@@ -1139,24 +1139,40 @@
                 </h2>
                 <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 25px;">Historial cronológico de movimientos.</p>
 
+                
                 <!-- BARRA DE FILTROS: BUSCADOR Y RANGO DE FECHAS -->
-                <div style="display: flex; gap: 15px; margin-bottom: 22px; align-items: center; flex-wrap: wrap;">
-                    <input type="text" id="filtroHistorial" placeholder="BUSCAR POR PROYECTO O OPERADOR..." oninput="aplicarFiltrosHistorial()" style="flex: 2; min-width: 200px; padding: 12px 16px;">
-                    
-                    <div style="display: flex; align-items: center; gap: 8px; flex: 1; min-width: 150px;">
-                        <span style="font-size: 11px; color: var(--text-muted); font-weight: bold;">DESDE:</span>
-                        <input type="date" id="filtroFechaDesde" onchange="aplicarFiltrosHistorial()" style="padding: 10px 12px; margin-bottom: 0;">
-                    </div>
+                        <div style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 25px;">
+                            
+                            <!-- Fila 1: Buscador libre y amplio -->
+                            <input type="text" id="filtroHistorial" placeholder="BUSCAR POR PROYECTO O OPERADOR..." oninput="aplicarFiltrosHistorial()" style="width: 100%; padding: 14px 18px; margin: 0;">
 
-                    <div style="display: flex; align-items: center; gap: 8px; flex: 1; min-width: 150px;">
-                        <span style="font-size: 11px; color: var(--text-muted); font-weight: bold;">HASTA:</span>
-                        <input type="date" id="filtroFechaHasta" onchange="aplicarFiltrosHistorial()" style="padding: 10px 12px; margin-bottom: 0;">
-                    </div>
+                            <!-- Fila 2: Fechas separadas y botones bien distribuidos -->
+                            <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center;">
+                                
+                                <!-- Fecha Desde -->
+                                <div style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 200px; background: var(--bg-card); padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
+                                    <span style="font-size: 11px; color: var(--kpa-green); font-weight: 800; white-space: nowrap;">DESDE:</span>
+                                    <input type="date" id="filtroFechaDesde" onchange="aplicarFiltrosHistorial()" style="border: none; padding: 6px; background: transparent; width: 100%; margin: 0;">
+                                </div>
 
-                    <button type="button" onclick="limpiarFiltrosHistorial()" style="background: var(--bg-card); color: var(--text-muted); border: 1px solid var(--border-color); padding: 12px 16px; border-radius: 10px; cursor: pointer; font-weight: 700; font-size: 12px;">Limpiar</button>
+                                <!-- Fecha Hasta -->
+                                <div style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 200px; background: var(--bg-card); padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
+                                    <span style="font-size: 11px; color: var(--kpa-green); font-weight: 800; white-space: nowrap;">HASTA:</span>
+                                    <input type="date" id="filtroFechaHasta" onchange="aplicarFiltrosHistorial()" style="border: none; padding: 6px; background: transparent; width: 100%; margin: 0;">
+                                </div>
 
-                    <button type="button" onclick="cargarHistorial()" class="btn-primary" style="flex: 0 0 120px; padding: 12px 16px; margin: 0;">Actualizar</button>
-                </div>
+                                <!-- Botón Limpiar -->
+                                <button type="button" onclick="limpiarFiltrosHistorial()" style="background: var(--bg-card); color: var(--text-muted); border: 1px solid var(--border-color); padding: 13px 20px; border-radius: 10px; cursor: pointer; font-weight: 800; font-size: 12px;">
+                                    Limpiar
+                                </button>
+
+                                <!-- Botón Actualizar -->
+                                <button type="button" onclick="cargarHistorial()" class="btn-primary" style="flex: 0 0 130px; padding: 13px 20px; font-size: 12px; margin: 0;">
+                                    ↻ Actualizar
+                                </button>
+
+                            </div>
+                        </div>
 
                 <div style="overflow-x: auto;">
                     <table>
