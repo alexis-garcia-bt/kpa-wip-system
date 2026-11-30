@@ -730,6 +730,17 @@
                     <!-- 5. ORIGEN -->
                     <div class="form-group" id="bloqueOrigen" style="display:none;">
                         <label id="labelOrigenDestino">Ubicación de Origen:</label>
+
+                        <!-- SELECTOR INTELIGENTE DE SALIDA (TARIMAS DISPONIBLES) -->
+                        <div id="contenedorTarimasSalida" style="display: none; margin-bottom: 15px;">
+                            <label style="color: var(--kpa-cyan); font-weight: 800; display: block; margin-bottom: 8px;">
+                                Selecciona de qué ubicación retirarás el material:
+                            </label>
+                            <select id="selectTarimaSalida" onchange="seleccionarTarimaSalida(this.value)" style="border: 2px solid var(--kpa-blue); background: var(--bg-card); font-size: 13px; font-weight: bold; padding: 14px;">
+                                <option value="">-- ESCRIBE PRIMERO EL PROYECTO ARRIBA --</option>
+                            </select>
+                            <div id="avisoTarimaSalida" style="margin-top: 8px; font-size: 12px; font-weight: bold;"></div>
+                        </div>
                         <div style="display: flex; gap: 15px; margin-bottom: 15px;">
                             <select id="origenProcedencia" onchange="verificarProcedenciaOrigen()">
                                 <option value="PRODUCCION">PRODUCCIÓN DIRECTA</option>
@@ -767,6 +778,12 @@
                             </div>
                         </div>
                     </div> <!-- Cierra bloqueOrigen -->
+
+
+
+
+
+
 
                     <!-- 6. DESTINO -->
                     <div class="form-group" id="bloqueDestino" style="display:none;">
@@ -1168,7 +1185,7 @@
 
                                 <!-- Botón Actualizar -->
                                 <button type="button" onclick="cargarHistorial()" class="btn-primary" style="flex: 0 0 130px; padding: 13px 20px; font-size: 12px; margin: 0;">
-                                    ↻ Actualizar
+                                     Actualizar
                                 </button>
 
                             </div>
@@ -1274,10 +1291,10 @@
                     Línea directa para dudas de planeación de material (MPS) y soporte técnico del sistema WIP.
                 </p>
 
-                <!-- GRID DE CONTACTOS (ALEXIS Y LIZETH) -->
+                <!-- GRID DE CONTACTOS (ALEXIS Y LIZ) -->
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 25px;">
                     
-                    <!-- 1. LIZETH FRANCO (PLANEACIÓN MPS) -->
+                    <!-- 1. LIZETH FRANCO ( MPS) -->
                     <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; justify-content: space-between;">
                         <div>
                             <span style="color: var(--warning); font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px;">
@@ -2009,17 +2026,23 @@
                 if (detallesRackOrigen) detallesRackOrigen.style.display = 'none';
 
                         } else if (tipo === 'SALIDA') {
-                bloqueOrigen.style.display = 'block';   
-                bloqueDestino.style.display = 'block';  
-                destinoRackContainer.style.display = 'none';     
-                destinoSalidaContainer.style.display = 'block';  
+            bloqueOrigen.style.display = 'block';   
+            bloqueDestino.style.display = 'block';  
+            destinoRackContainer.style.display = 'none';     
+            destinoSalidaContainer.style.display = 'block';  
 
-                if (labelOrigen) labelOrigen.innerText = "Ubicación de Origen (De dónde sale el material):";
-                if (selectProcedencia) {
-                    selectProcedencia.value = "OTRO RACK WIP"; // Por defecto asume que sale de un rack
-                    selectProcedencia.disabled = false;        // ¡AQUÍ ESTÁ EL FIX! Lo dejamos habilitado
-                }
-                if (detallesRackOrigen) detallesRackOrigen.style.display = 'block'; 
+            // Muestra el selector inteligente de tarimas y oculta los manuales
+            const contTarimas = document.getElementById('contenedorTarimasSalida');
+            if (contTarimas) contTarimas.style.display = 'block';
+            if (selectProcedencia && selectProcedencia.parentElement) selectProcedencia.parentElement.style.display = 'none';
+            if (detallesRackOrigen) detallesRackOrigen.style.display = 'none';
+
+            if (labelOrigen) labelOrigen.innerText = "Ubicación en Inventario:";
+            
+            // Busca las tarimas disponibles del proyecto
+            if (typeof actualizarTarimasDisponiblesSalida === 'function') {
+                actualizarTarimasDisponiblesSalida();
+            }
             } else if (tipo === 'REUBICACION') {
                 bloqueOrigen.style.display = 'block';
                 bloqueDestino.style.display = 'block';
@@ -3364,6 +3387,114 @@ document.addEventListener('click', (e) => {
                 `;
             });
         }
+
+
+
+
+
+
+                            let tarimasDisponiblesSalida = [];
+
+                    function actualizarTarimasDisponiblesSalida() {
+                        if (tipoMovimientoSeleccionado !== 'SALIDA') return;
+
+                        const select = document.getElementById('selectTarimaSalida');
+                        const aviso = document.getElementById('avisoTarimaSalida');
+                        const proyInput = (document.getElementById('proyectoInput')?.value || '').trim().toUpperCase();
+
+                        if (!select) return;
+
+                        if (!proyInput) {
+                            select.innerHTML = '<option value="">-- ESCRIBE PRIMERO EL NÚMERO DE PROYECTO ARRIBA --</option>';
+                            aviso.innerHTML = '';
+                            return;
+                        }
+
+                        // Busca en todo el inventario activo tarimas de este proyecto con piezas > 0
+                        tarimasDisponiblesSalida = (listaInventarioGlobal || []).filter(item => {
+                            const p = (item.proyecto || '').toUpperCase();
+                            return p.includes(proyInput) && (parseInt(item.piezas, 10) || 0) > 0;
+                        });
+
+                        if (tarimasDisponiblesSalida.length === 0) {
+                            select.innerHTML = '<option value="">⚠️ NO HAY STOCK REGISTRADO DE ESTE PROYECTO</option>';
+                            aviso.innerHTML = '<span style="color: var(--danger);">Sin existencia activa en racks o piso.</span>';
+                            return;
+                        }
+
+                        // ORDENAR POR FECHA MÁS ANTIGUA PRIMERO (FIFO)
+                        tarimasDisponiblesSalida.sort((a, b) => {
+                            const fA = new Date(a.fecha_proceso || a.fecha_hora || '9999-12-31').getTime();
+                            const fB = new Date(b.fecha_proceso || b.fecha_hora || '9999-12-31').getTime();
+                            return fA - fB;
+                        });
+
+                        select.innerHTML = '<option value="">-- SELECCIONA QUÉ TARIMA RETIRAR --</option>';
+
+                        tarimasDisponiblesSalida.forEach((t, index) => {
+                            const ubi = (t.ubicacion_destino || t.rack || 'UBICACIÓN').replace(/RACK\s*R/gi, 'RACK ');
+                            const pzas = t.piezas || 0;
+                            const fProc = t.fecha_proceso ? String(t.fecha_proceso).split('T')[0] : 'S/F';
+
+                            // La primera de la lista siempre es la más vieja
+                            if (index === 0) {
+                                select.innerHTML += `<option value="${index}">⭐ [RECOMENDADA - MÁS ANTIGUA] ${ubi} | ${pzas} pzas | F. Proceso: ${fProc}</option>`;
+                            } else {
+                                select.innerHTML += `<option value="${index}">📦 ${ubi} | ${pzas} pzas | F. Proceso: ${fProc}</option>`;
+                            }
+                        });
+
+                        aviso.innerHTML = `<span style="color: var(--kpa-green);">Se encontraron ${tarimasDisponiblesSalida.length} tarima(s) disponible(s). Puedes elegir la recomendada o cualquier otra.</span>`;
+                    }
+
+                    function seleccionarTarimaSalida(indexStr) {
+                        if (indexStr === '') return;
+                        const index = parseInt(indexStr, 10);
+                        const tarima = tarimasDisponiblesSalida[index];
+                        if (!tarima) return;
+
+                        // Rellena los datos de origen de forma automática y oculta
+                        const selectProcedencia = document.getElementById('origenProcedencia');
+                        const inputRackOrigen = document.getElementById('rackOrigen');
+                        const inputNivelOrigen = document.getElementById('nivelOrigen');
+                        const inputLadoOrigen = document.getElementById('ladoOrigen');
+
+                        const ubi = (tarima.ubicacion_destino || '').toUpperCase();
+                        const rRaw = (tarima.rack || '').toUpperCase();
+
+                        if (rRaw === 'PISO' || ubi.includes('PISO')) {
+                            if (selectProcedencia) selectProcedencia.value = 'PISO';
+                        } else if (rRaw === 'LOTE 6' || ubi.includes('LOTE 6')) {
+                            if (selectProcedencia) selectProcedencia.value = 'LOTE 6';
+                        } else {
+                            if (selectProcedencia) selectProcedencia.value = 'OTRO RACK WIP';
+                            
+                            // Extrae número de rack si está disponible
+                            const matchR = ubi.match(/RACK\s*([0-9]+)/i);
+                            if (matchR && inputRackOrigen) inputRackOrigen.value = matchR[1];
+
+                            const matchN = ubi.match(/Nivel:?\s*([0-9]+)/i);
+                            if (matchN && inputNivelOrigen) inputNivelOrigen.value = matchN[1];
+
+                            if (inputLadoOrigen) {
+                                inputLadoOrigen.value = ubi.includes('DER') ? 'DERECHO' : 'IZQUIERDO';
+                            }
+                        }
+
+                        const aviso = document.getElementById('avisoTarimaSalida');
+                        if (index === 0) {
+                            aviso.innerHTML = `<span style="color: var(--kpa-cyan);">⭐ Has seleccionado la tarima recomendada (FIFO). Disponibles: ${tarima.piezas} pzas.</span>`;
+                        } else {
+                            aviso.innerHTML = `<span style="color: var(--warning);">ℹ️ Seleccionaste una tarima más reciente. Disponibles: ${tarima.piezas} pzas.</span>`;
+                        }
+                    }
+
+                    // Conectar al buscador de proyecto para que actualice la lista de tarimas al escribir
+                    const originalBuscarSugerencias = window.buscarSugerencias;
+                    window.buscarSugerencias = function(val) {
+                        if (typeof originalBuscarSugerencias === 'function') originalBuscarSugerencias(val);
+                        actualizarTarimasDisponiblesSalida();
+                    };
 
     </script>
 </body>
