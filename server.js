@@ -46,6 +46,14 @@ db.getConnection((err, connection) => {
         connection.release();
     }
 });
+// Agrega la columna 'pin' a operadores si no existe
+db.query("ALTER TABLE operadores ADD COLUMN pin VARCHAR(50)", (err) => {
+    if (err && err.code !== 'ER_DUP_FIELDNAME') {
+        console.log("Nota columna pin:", err.message);
+    } else {
+        console.log(" [KPA BD]: Columna 'pin' verificada y lista en Clever Cloud.");
+    }
+});
 
 // Endpoints de la API
 app.get('/api/proyecto/:query', (req, res) => {
@@ -419,7 +427,7 @@ app.post('/api/personal', (req, res) => {
 
     // Si viene un pin, lo usamos. Si no viene, usamos el nombre como respaldo (NO el apellido).
     const pinLimpio = (pin && pin.trim() !== '') ? String(pin).trim().toUpperCase() : nombreLimpio;
-    
+
     // 3. Inspecciona las columnas reales de la tabla 'operadores' en Clever Cloud
     db.query("DESCRIBE operadores", (errDesc, cols) => {
         if (errDesc || !cols || cols.length === 0) {
