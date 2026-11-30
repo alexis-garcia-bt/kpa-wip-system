@@ -30,7 +30,6 @@
    
         * { box-sizing: border-box; transition: all 0.2s ease-in-out; }
         body { font-family: 'Segoe UI', system-ui, sans-serif; background-color: var(--bg-base); color: var(--text-main); margin: 0; padding: 0; min-height: 100vh; display: flex; flex-direction: column; }
-
         header { background: linear-gradient(135deg, #050b18, #0f172a); border-bottom: 2px solid var(--kpa-blue); padding: 22px 45px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 10px 35px rgba(0,0,0,0.9); position: sticky; top: 0; z-index: 1000; }
         header h1 { margin: 0; font-size: 26px; font-weight: 900; letter-spacing: 2px; color: var(--text-main); }
         header h1 span { color: var(--kpa-green); }
@@ -564,57 +563,13 @@
             100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
         }
 
-
-        /* ==========================================================
-           TEMA CYBER 3D (FIBRA DE VIDRIO + COLORES VIBRANTES)
-           ========================================================== */
-        #qrdxCanvas {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100vw;
-            height: 100vh;
-            z-index: 0;
-            pointer-events: none;
-            display: none; /* Apagado por defecto en modo normal */
-        }
-
-        /* Cuando se activa el modo Cyber con el botón */
-        body.modo-cyber-3d {
-            background-color: #02050e !important;
-        }
-
-        body.modo-cyber-3d #qrdxCanvas {
-            display: block !important;
-        }
-
-        /* Hace que las tarjetas parezcan cristal templado y la ola se vea vibrar detrás */
-        body.modo-cyber-3d .card {
-            background: rgba(10, 18, 38, 0.72) !important;
-            backdrop-filter: blur(14px) !important;
-            -webkit-backdrop-filter: blur(14px) !important;
-            border: 1px solid rgba(56, 189, 248, 0.28) !important;
-            box-shadow: 0 15px 45px rgba(0, 0, 0, 0.8), 0 0 20px rgba(29, 78, 216, 0.15) !important;
-        }
-
-        body.modo-cyber-3d header {
-            background: rgba(5, 11, 24, 0.85) !important;
-            backdrop-filter: blur(14px) !important;
-        }
-
-        /* Asegura que el contenido quede por encima del canvas */
-        header, .nav-tabs, .main-container, footer {
-            position: relative;
-            z-index: 1;
-        }
+        
 
     </style>
     <!-- LECTOR DE CÓDIGO DE BARRAS INDUSTRIAL -->
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
 </head>
 <body>
-
-    <canvas id="qrdxCanvas"></canvas>
 
 
 
@@ -641,11 +596,8 @@
             </div>
         </div>
 
-        <!-- 3. RELOJ, TEMA Y USUARIO -->
+        <!-- 3. RELOJ Y USUARIO -->
         <div class="header-meta">
-            <button type="button" id="btnToggleTema" onclick="alternarTemaVisual()" style="background: rgba(56, 189, 248, 0.12); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.4); padding: 8px 14px; border-radius: 10px; font-weight: 800; font-size: 12px; cursor: pointer; display: flex; align-items: center; gap: 6px;">
-                 Activar Fondo 3D
-            </button>
             <div class="real-time-clock" id="relojTiempoReal">00:00:00</div>
             <div class="user-badge">
                 Usuario Activo: <strong id="lblUsuarioActivo">No identificado</strong>
@@ -656,8 +608,8 @@
     <div class="nav-tabs">
         <button class="tab-btn active" onclick="cambiarPestana('operacion', this)"> Operación WIP</button>
         <button class="tab-btn" onclick="cambiarPestana('ubicar', this)"> Inventario WIP</button>
-        <button class="tab-btn" onclick="cambiarPestana('lote6', this)"> Lote 6</button>
-        <button class="tab-btn" onclick="cambiarPestana('piso', this)"> Piso Temporal</button>
+        <button class="tab-btn" onclick="cambiarPestana('lote6', this)">  Lote 6 </button>
+        <button class="tab-btn" onclick="cambiarPestana('piso', this)">  Piso Temporal</button>
         <button class="tab-btn" onclick="cambiarPestana('historial', this)"> Movimientos</button>
         <button id="btnTabPersonal" class="tab-btn" onclick="cambiarPestana('personal', this)" style="display: none;"> Personal & Accesos</button>
         <button class="tab-btn" onclick="cambiarPestana('contacto', this)"> Contacto</button>
@@ -3543,113 +3495,6 @@ document.addEventListener('click', (e) => {
                         if (typeof originalBuscarSugerencias === 'function') originalBuscarSugerencias(val);
                         actualizarTarimasDisponiblesSalida();
                     };
-
-
-                    // ==========================================================
-// CONTROL DE TEMA VISUAL (AZUL NORMAL VS CYBER 3D A COLOR)
-// ==========================================================
-let animacion3DActiva = false;
-
-function alternarTemaVisual() {
-    const cuerpo = document.body;
-    const btn = document.getElementById('btnToggleTema');
-    const estaActivo = cuerpo.classList.toggle('modo-cyber-3d');
-
-    if (estaActivo) {
-        btn.innerHTML = ' Tema Azul Normal';
-        btn.style.color = '#10b981';
-        btn.style.borderColor = 'rgba(16, 185, 129, 0.5)';
-        btn.style.background = 'rgba(16, 185, 129, 0.12)';
-        localStorage.setItem('kpa_tema_preferido', 'cyber');
-        iniciarAnimacionOlaCyber();
-    } else {
-        btn.innerHTML = ' Activar Fondo 3D';
-        btn.style.color = '#38bdf8';
-        btn.style.borderColor = 'rgba(56, 189, 248, 0.4)';
-        btn.style.background = 'rgba(56, 189, 248, 0.12)';
-        localStorage.setItem('kpa_tema_preferido', 'normal');
-    }
-}
-
-// Recuerda la preferencia del usuario
-window.addEventListener('DOMContentLoaded', () => {
-    if (localStorage.getItem('kpa_tema_preferido') === 'cyber') {
-        alternarTemaVisual();
-    }
-});
-
-// MOTOR DE LA OLA 3D CON COLORES CIAN, AZUL NEÓN Y ESMERALDA
-function iniciarAnimacionOlaCyber() {
-    if (animacion3DActiva) return;
-    const canvas = document.getElementById('qrdxCanvas');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-
-    let ancho, alto;
-    function redimensionar() {
-        ancho = canvas.width = window.innerWidth;
-        alto = canvas.height = window.innerHeight;
-    }
-    window.addEventListener('resize', redimensionar);
-    redimensionar();
-
-    animacion3DActiva = true;
-    const COLUMNAS = 48;
-    const FILAS = 36;
-    let tiempo = 0;
-
-    function renderizar() {
-        if (!document.body.classList.contains('modo-cyber-3d')) {
-            animacion3DActiva = false;
-            return; // Detiene el consumo de GPU si el usuario está en modo normal
-        }
-
-        ctx.fillStyle = '#02050e';
-        ctx.fillRect(0, 0, ancho, alto);
-
-        tiempo += 0.02;
-
-        const centroX = ancho / 2;
-        // La ola se posiciona en el centro-abajo para que cubra bien la pantalla
-        const horizonteY = alto * 0.48;
-
-        for (let r = 0; r < FILAS; r++) {
-            const profundidad = (r + 1) / FILAS;
-            const escala = 0.35 + (profundidad * 1.35);
-            const yBase = horizonteY + (r * 15);
-
-            for (let c = -COLUMNAS / 2; c <= COLUMNAS / 2; c++) {
-                const ola = Math.sin(c * 0.22 + tiempo + (r * 0.2)) * 
-                            Math.cos(r * 0.16 - tiempo * 0.6) * 36;
-
-                const posX = centroX + (c * 30 * escala);
-                const posY = yBase + (ola * profundidad);
-
-                const opacidad = Math.min(1, Math.max(0.1, profundidad * 0.95));
-                const radio = Math.max(0.8, profundidad * 2.8);
-
-                // DEGRADADO VIVO DE COLOR:
-                // Arriba en la cresta: Cian tecnológico (#38bdf8)
-                // En el cuerpo de la ola: Azul eléctrico (#3b82f6)
-                // Toques verdosos esmeralda KPA
-                if (ola > 12) {
-                    ctx.fillStyle = `rgba(56, 189, 248, ${opacidad})`; // Cian
-                } else if (ola < -10) {
-                    ctx.fillStyle = `rgba(16, 185, 129, ${opacidad * 0.8})`; // Esmeralda KPA
-                } else {
-                    ctx.fillStyle = `rgba(96, 165, 250, ${opacidad * 0.75})`; // Azul brillante
-                }
-
-                ctx.beginPath();
-                ctx.arc(posX, posY, radio, 0, Math.PI * 2);
-                ctx.fill();
-            }
-        }
-
-        requestAnimationFrame(renderizar);
-    }
-    renderizar();
-}
 
     </script>
 </body>
