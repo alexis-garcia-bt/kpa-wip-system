@@ -3,8 +3,7 @@
  * KPA PACKAGING & HANDLING SOLUTIONS - BACKEND ARCHITECTURE (NODE.JS & EXPRESS)
  * Versión Final 11.0.0 - Soporte para Fecha de Proceso y Control de Racks
  
- */
-
+ */ 
 const express = require('express');
 const mysql = require('mysql2');
 const cors = require('cors');
@@ -14,7 +13,6 @@ app.use(express.json());
 app.use(cors());
 
 app.use(express.static(__dirname));
-
 const dbConfig = {
     host: 'blrlso7apd6u8ura9jhp-mysql.services.clever-cloud.com',
     user: 'ud8kufsf7k8ovhp8',
@@ -27,6 +25,7 @@ const dbConfig = {
     connectionLimit: 2,
     queueLimit: 0
 };
+
 
 app.get('/', (req, res) => {
     res.sendFile(__dirname + '/index.html');
@@ -395,12 +394,7 @@ app.get('/api/personal', (req, res) => {
     });
 });
 
-// ====================================================================
-// GUARDA EN CLEVER CLOUD
-// ====================================================================
-// ====================================================================
-// REGISTRAR OPERADOR (AUTOADAPTABLE A CUALQUIER ESTRUCTURA DE BD)
-// ====================================================================
+
 app.post('/api/personal', (req, res) => {
     if (!db) return res.status(500).json({ error: 'Base de datos no conectada' });
 
@@ -423,8 +417,9 @@ app.post('/api/personal', (req, res) => {
                       : turnoStr.includes('3') || turnoStr.includes('NOCT') ? 'NOCTURNO'
                       : 'MATUTINO';
 
-    const pinLimpio = pin ? String(pin).trim().toUpperCase() : nombreLimpio.split(' ').pop();
-
+    // Si viene un pin, lo usamos. Si no viene, usamos el nombre como respaldo (NO el apellido).
+    const pinLimpio = (pin && pin.trim() !== '') ? String(pin).trim().toUpperCase() : nombreLimpio;
+    
     // 3. Inspecciona las columnas reales de la tabla 'operadores' en Clever Cloud
     db.query("DESCRIBE operadores", (errDesc, cols) => {
         if (errDesc || !cols || cols.length === 0) {
@@ -443,7 +438,7 @@ app.post('/api/personal', (req, res) => {
         const campos = [];
         const valores = [];
 
-        // Columna de Nombre (detecta si es 'nombre' o 'nombre_operador')
+                // Columna de Nombre (detecta si es 'nombre' o 'nombre_operador')
         if (colMap['nombre']) { campos.push(colMap['nombre']); valores.push(nombreLimpio); }
         else if (colMap['nombre_operador']) { campos.push(colMap['nombre_operador']); valores.push(nombreLimpio); }
 
@@ -454,10 +449,15 @@ app.post('/api/personal', (req, res) => {
         // Columna de Turno
         if (colMap['turno']) { campos.push(colMap['turno']); valores.push(turnoLimpio); }
 
-        // Columna de PIN (detecta si es 'pin', 'password' o 'clave')
-        if (colMap['pin']) { campos.push(colMap['pin']); valores.push(pinLimpio); }
-        else if (colMap['password']) { campos.push(colMap['password']); valores.push(pinLimpio); }
-        else if (colMap['clave']) { campos.push(colMap['clave']); valores.push(pinLimpio); }
+        let columnaPin = 'pin';
+        if (colMap['pin']) columnaPin = colMap['pin'];
+        else if (colMap['password']) columnaPin = colMap['password'];
+        else if (colMap['clave']) columnaPin = colMap['clave'];
+        else if (colMap['pin_acceso']) columnaPin = colMap['pin_acceso'];
+        else if (colMap['pass']) columnaPin = colMap['pass'];
+        
+        campos.push(columnaPin); 
+        valores.push(pinLimpio);
 
         // Verifica si la llave primaria tiene o no AUTO_INCREMENT
         const colId = colMap['id_operador'] || colMap['id'];
@@ -490,9 +490,7 @@ app.post('/api/personal', (req, res) => {
     });
 });
 
-// ====================================================================
-// ELIMINAR OPERADOR (BLINDADO CONTRA COLUMNAS id / id_operador)
-// ====================================================================
+
 app.delete('/api/personal/:id', (req, res) => {
     if (!db) return res.status(500).json({ error: 'Base de datos no conectada' });
 

@@ -2636,8 +2636,8 @@ document.addEventListener('click', (e) => {
             let rol = document.getElementById('nuevoRolPersonal').value;
             if (rol.toUpperCase().includes('ADMIN')) rol = 'ADMIN';
 
-            const nombre = document.getElementById('inputNuevoNombre').value.trim();
-            const pin = document.getElementById('inputNuevoPin').value.trim();
+            const nombre = document.getElementById('inputNuevoNombre').value.trim().toUpperCase();
+            const pin = document.getElementById('inputNuevoPin').value.trim().toUpperCase();
 
             const status = document.getElementById('statusPersonal');
             status.style.color = 'var(--kpa-blue)';
@@ -2850,7 +2850,7 @@ document.addEventListener('click', (e) => {
                     razonesRack.push("ya hay de este material aquí, no lo reguemos");
                 }
 
-                // Balanceo: racks vacíos o con pocas tarimas suman puntos
+                // Balanceo  racks vacíos o con pocas tarimas suman puntos
                 if (mapaOcupacion[r].totalTarimas === 0) puntuacionRack += 50;
                 else if (mapaOcupacion[r].totalTarimas < 4) puntuacionRack += 30;
                 else if (mapaOcupacion[r].totalTarimas > 10) puntuacionRack -= 50; 
