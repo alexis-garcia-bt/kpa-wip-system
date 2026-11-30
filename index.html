@@ -8,99 +8,28 @@
     <title>KPA - Control WIP v11.0</title>
     <style>
         :root {
-            --bg-base: #000000;                    /* Negro puro */
-            --bg-panel: rgba(14, 14, 16, 0.72);    /* Cristal oscuro translúcido */
-            --bg-card: rgba(22, 22, 25, 0.75);
-            --bg-input: rgba(255, 255, 255, 0.05); /* Cajas sutiles */
-            --border-color: rgba(255, 255, 255, 0.12); /* Bordes finos blancos */
-            --text-main: #ffffff;                  /* Blanco brillante */
-            --text-muted: #888888;                 /* Gris elegante */
-            --kpa-navy: #000000;
-            --kpa-blue: #ffffff;                   /* Botones en blanco sólido */
-            --kpa-blue-hover: #e5e5e5;
-            --kpa-cyan: #ffffff;
-            --kpa-green: #ffffff;
-            --kpa-green-hover: #d4d4d4;
-            --danger: #ef4444;                     /* Rojo solo para alertas */
+            --bg-base: #060911;          /* Fondo base grafito ultra oscuro */
+            --bg-panel: #0d1527;         /* Paneles y tarjetas azul marino industrial */
+            --bg-card: #121d33;          /* Interior de tarjetas */
+            --bg-input: #17243e;         /* Cajas de texto y selects */
+            --border-color: #1e3357;     /* Bordes sutiles metálicos */
+            --text-main: #f8fafc;        /* Texto blanco puro */
+            --text-muted: #94a3b8;       /* Gris acero institucional KPA */
+            --kpa-navy: #0a1c42;        /* Azul marino oficial del logo */
+            --kpa-blue: #1d4ed8;        /* Azul eléctrico para botones y focos */
+            --kpa-blue-hover: #2563eb;  /* Azul brillante interactivo */
+            --kpa-cyan: #38bdf8;        /* Acento cian tecnológico para contrastes */
+            --kpa-green: #10b981;       /* Verde esmeralda para entradas y stock */
+            --kpa-green-hover: #059669;
+            --danger: #ef4444;          /* Rojo para salidas y alertas */
             --danger-hover: #dc2626;
-            --warning: #ffffff;
-        }
-
-        /* Estilo base y cristal */
-        body {
-            background-color: #000000 !important;
-            color: #ffffff;
-            margin: 0;
-            padding: 0;
-            min-height: 100vh;
-            overflow-x: hidden;
-            position: relative;
-        }
-
-        /* Efecto de cristal para que la ola pase por detrás de las tarjetas */
-        .card, header, .nav-tabs {
-            backdrop-filter: blur(16px) !important;
-            -webkit-backdrop-filter: blur(16px) !important;
-        }
-
-        /* Lienzo de la animación fija de fondo */
-        #qrdxCanvas {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100vw;
-            height: 100vh;
-            z-index: 0;
-            pointer-events: none;
-        }
-
-        header, .nav-tabs, .main-container, footer {
-            position: relative;
-            z-index: 1;
+            --warning: #f59e0b;         /* Ámbar para piezas y precauciones */
         }
 
 
    
         * { box-sizing: border-box; transition: all 0.2s ease-in-out; }
-        body { 
-            font-family: 'Segoe UI', system-ui, sans-serif; 
-            background-color: #03060d; /* Negro profundo mate estilo QRDX */
-            color: var(--text-main); 
-            margin: 0; 
-            padding: 0; 
-            min-height: 100vh; 
-            display: flex; 
-            flex-direction: column; 
-            position: relative;
-            overflow-x: hidden;
-        }
-
-        /* MALLA DE PUNTOS EN PERSPECTIVA 3D (ESTILO QRDX) */
-        body::before {
-            content: '';
-            position: fixed;
-            bottom: -50px;
-            left: -20%;
-            width: 140%;
-            height: 75vh;
-            background-image: 
-                radial-gradient(rgba(255, 255, 255, 0.28) 1.2px, transparent 1.2px);
-            background-size: 22px 22px;
-            /* Inclinación 3D hacia el fondo */
-            transform: perspective(450px) rotateX(68deg);
-            transform-origin: bottom center;
-            /* Desvanecido gradual que se funde en la oscuridad */
-            mask-image: linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,0.6) 40%, rgba(0,0,0,0) 95%);
-            -webkit-mask-image: linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,0.6) 40%, rgba(0,0,0,0) 95%);
-            pointer-events: none;
-            z-index: 0;
-        }
-
-        /* Asegura que tus tarjetas y menús queden siempre por encima del fondo */
-        header, .nav-tabs, .main-container, footer {
-            position: relative;
-            z-index: 1;
-        }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; background-color: var(--bg-base); color: var(--text-main); margin: 0; padding: 0; min-height: 100vh; display: flex; flex-direction: column; }
 
         header { background: linear-gradient(135deg, #050b18, #0f172a); border-bottom: 2px solid var(--kpa-blue); padding: 22px 45px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 10px 35px rgba(0,0,0,0.9); position: sticky; top: 0; z-index: 1000; }
         header h1 { margin: 0; font-size: 26px; font-weight: 900; letter-spacing: 2px; color: var(--text-main); }
@@ -641,7 +570,6 @@
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
 </head>
 <body>
-    <canvas id="qrdxCanvas"></canvas>
 
 
 
@@ -3567,64 +3495,6 @@ document.addEventListener('click', (e) => {
                         if (typeof originalBuscarSugerencias === 'function') originalBuscarSugerencias(val);
                         actualizarTarimasDisponiblesSalida();
                     };
-
-                    // ==========================================================
-// ANIMACIÓN OLA 3D DE PUNTOS ESTILO QRDX (60 FPS NATIVO)
-// ==========================================================
-(function iniciarFondoQRDX() {
-    const canvas = document.getElementById('qrdxCanvas');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-
-    let ancho, alto;
-    function redimensionar() {
-        ancho = canvas.width = window.innerWidth;
-        alto = canvas.height = window.innerHeight;
-    }
-    window.addEventListener('resize', redimensionar);
-    redimensionar();
-
-    const COLUMNAS = 46;
-    const FILAS = 34;
-    let tiempo = 0;
-
-    function animar() {
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(0, 0, ancho, alto);
-
-        tiempo += 0.018;
-
-        const centroX = ancho / 2;
-        const horizonteY = alto * 0.68; // Altura del horizonte 3D
-
-        for (let r = 0; r < FILAS; r++) {
-            const factorProfundidad = r / FILAS; // 0 (lejos) a 1 (cerca)
-            const escalaPerspectiva = 0.35 + (factorProfundidad * 1.3);
-            const yBase = horizonteY + (r * 13);
-
-            for (let c = -COLUMNAS / 2; c <= COLUMNAS / 2; c++) {
-                // Ecuación de la ola de relieve
-                const ola = Math.sin(c * 0.22 + tiempo + (r * 0.18)) * 
-                            Math.cos(r * 0.14 - tiempo * 0.6) * 32;
-
-                const posX = centroX + (c * 28 * escalaPerspectiva);
-                const posY = yBase + (ola * factorProfundidad);
-
-                // Los puntos se desvanecen hacia el fondo negro y brillan al frente
-                const opacidad = Math.min(1, Math.max(0, factorProfundidad * 0.9));
-                const radio = Math.max(0.7, factorProfundidad * 2.2);
-
-                ctx.fillStyle = `rgba(255, 255, 255, ${opacidad})`;
-                ctx.beginPath();
-                ctx.arc(posX, posY, radio, 0, Math.PI * 2);
-                ctx.fill();
-            }
-        }
-
-        requestAnimationFrame(animar);
-    }
-    animar();
-})();
 
     </script>
 </body>
