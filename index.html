@@ -728,20 +728,12 @@
                     </div>
 
                     <!-- 5. ORIGEN -->
+                    <!-- 5. ORIGEN -->
                     <div class="form-group" id="bloqueOrigen" style="display:none;">
-                        <label id="labelOrigenDestino">Ubicación de Origen:</label>
-
-                        <!-- SELECTOR INTELIGENTE DE SALIDA (TARIMAS DISPONIBLES) -->
-                        <div id="contenedorTarimasSalida" style="display: none; margin-bottom: 15px;">
-                            <label style="color: var(--kpa-cyan); font-weight: 800; display: block; margin-bottom: 8px;">
-                                Selecciona de qué ubicación retirarás el material:
-                            </label>
-                            <select id="selectTarimaSalida" onchange="seleccionarTarimaSalida(this.value)" style="border: 2px solid var(--kpa-blue); background: var(--bg-card); font-size: 13px; font-weight: bold; padding: 14px;">
-                                <option value="">-- ESCRIBE PRIMERO EL PROYECTO ARRIBA --</option>
-                            </select>
-                            <div id="avisoTarimaSalida" style="margin-top: 8px; font-size: 12px; font-weight: bold;"></div>
-                        </div>
-                        <div style="display: flex; gap: 15px; margin-bottom: 15px;">
+                        <label id="labelOrigenDestino">Ubicación / Procedencia de Origen:</label>
+                        
+                        <!-- SELECTOR DE PROCEDENCIA (PARA ENTRADA Y REUBICACIÓN) -->
+                        <div id="contenedorProcedenciaNormal" style="display: flex; gap: 15px; margin-bottom: 15px;">
                             <select id="origenProcedencia" onchange="verificarProcedenciaOrigen()">
                                 <option value="PRODUCCION">PRODUCCIÓN DIRECTA</option>
                                 <option value="LOTE 6">LOTE 6</option>
@@ -751,6 +743,7 @@
                             </select>
                         </div>
 
+                        <!-- DETALLES MANUALES DE RACK (SOLO REUBICACIÓN) -->
                         <div id="detallesRackOrigen" style="display: none;">
                             <div style="display: flex; gap: 15px; margin-bottom: 15px;">
                                 <select id="rackOrigen">
@@ -765,7 +758,7 @@
                                     <option value="4">Nivel 4 (Alto)</option>
                                 </select>
                             </div>
-                            <div style="display: flex; gap: 15px;">
+                            <div style="display: flex; gap: 15px; margin-bottom: 15px;">
                                 <select id="ladoOrigen">
                                     <option value="">LADO</option>
                                     <option value="IZQUIERDO">IZQUIERDO</option>
@@ -777,8 +770,18 @@
                                 </select>
                             </div>
                         </div>
-                    </div> <!-- Cierra bloqueOrigen -->
 
+                        <!-- SELECTOR INTELIGENTE DE SALIDA (SOLO PARA SALIDA) -->
+                        <div id="contenedorTarimasSalida" style="display: none; margin-bottom: 15px;">
+                            <label style="color: var(--kpa-cyan); font-weight: 800; display: block; margin-bottom: 8px;">
+                                Selecciona de qué ubicación retirarás el material:
+                            </label>
+                            <select id="selectTarimaSalida" onchange="seleccionarTarimaSalida(this.value)" style="border: 2px solid var(--kpa-blue); background: var(--bg-card); font-size: 13px; font-weight: bold; padding: 14px;">
+                                <option value="">-- ESCRIBE PRIMERO EL NÚMERO DE PROYECTO ARRIBA --</option>
+                            </select>
+                            <div id="avisoTarimaSalida" style="margin-top: 8px; font-size: 12px; font-weight: bold;"></div>
+                        </div>
+                    </div>
 
 
 
@@ -2017,6 +2020,9 @@
                 bloqueDestino.style.display = 'block';
                 destinoRackContainer.style.display = 'block';
                 destinoSalidaContainer.style.display = 'none';
+                 // APAGA SALIDA Y PRENDE ENTRADA
+                document.getElementById('contenedorTarimasSalida').style.display = 'none';
+                document.getElementById('contenedorProcedenciaNormal').style.display = 'flex';
 
                 if (labelOrigen) labelOrigen.innerText = "Ubicación / Procedencia de Origen (De dónde entra):";
                 if (selectProcedencia) {
@@ -2030,6 +2036,10 @@
             bloqueDestino.style.display = 'block';  
             destinoRackContainer.style.display = 'none';     
             destinoSalidaContainer.style.display = 'block';  
+            // PRENDE SALIDA Y APAGA ENTRADA
+                document.getElementById('contenedorTarimasSalida').style.display = 'block';
+                document.getElementById('contenedorProcedenciaNormal').style.display = 'none';
+                if (detallesRackOrigen) detallesRackOrigen.style.display = 'none';
 
             // Muestra el selector inteligente de tarimas y oculta los manuales
             const contTarimas = document.getElementById('contenedorTarimasSalida');
