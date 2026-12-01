@@ -763,6 +763,8 @@
                                     <option value="">LADO</option>
                                     <option value="IZQUIERDO">IZQUIERDO</option>
                                     <option value="DERECHO">DERECHO</option>
+                                    <option value="AMBOS">AMBOS LADOS (MANGA)</option>
+
                                 </select>
                                 <select id="apiladoOrigen">
                                     <option value="">POSICIÓN APILADO (1-10)</option>
@@ -2965,6 +2967,8 @@ document.addEventListener('click', (e) => {
                 if (selectRack) selectRack.value = String(mejorRack);
                 if (selectNivel) selectNivel.value = String(mejorNivel);
                 if (selectLado) selectLado.value = mejorLado;
+                // Abre los detalles de nivel, lado y casilla de Manga
+                verificarDestinoLote6();
                 
                 if (typeof verificarDestinoLote6 === 'function') verificarDestinoLote6(); 
 
@@ -3152,6 +3156,12 @@ document.addEventListener('click', (e) => {
             }
 
             if (typeof actualizarTarimasDisponiblesSalida === 'function') actualizarTarimasDisponiblesSalida();
+
+            // Si están moviendo una manga, activa en automático la casilla de ambos lados
+    const checkManga = document.getElementById('ambosLadosCheck');
+    if (checkManga && compFinal.includes('MANGA')) {
+        checkManga.checked = true;
+    }
 
 
         }
