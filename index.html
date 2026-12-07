@@ -267,14 +267,7 @@
         margin-bottom: 12px !important;
         width: 100% !important;
     }
-
-    /* 7. Arreglo de filas dobles (Rack + Nivel / Lado + Posición) */
-    div[style*="display: flex; gap: 15px"],
-    div[style*="display: flex; gap: 12px"] {
-        flex-direction: column !important;
-        gap: 0px !important;
-    }
-
+/* 7 no hay, se cambio por otro modelo
     /* 8. Barra de filtros de historial e inventario apilada ordenadamente */
     #tab-ubicar div[style*="margin-bottom: 25px"],
     #tab-historial div[style*="margin-bottom: 22px"] {
@@ -306,6 +299,21 @@
     #ambosLadosCheck {
         width: 24px !important;
         height: 24px !important;
+    }
+
+
+        /* Filas específicas que SÍ deben apilarse en móvil */
+    #detallesRackOrigen > div,
+    #detallesRackDestino > div,
+    #contenedorProcedenciaNormal,
+    #bloqueNotaLote6 {
+        flex-direction: column !important;
+        gap: 10px !important;
+    }
+
+    /* Evita el área negra al cambiar entrada/salida/reubicación */
+    #stepOperacion .card {
+        overflow: visible !important;
     }
 }
 
@@ -564,6 +572,33 @@
         }
 
         
+        /* Soporte para altura dinámica en móvil */
+body { min-height: 100dvh; }
+.modal-rack-overlay { height: 100dvh !important; }
+
+/* Desactiva hover pegado en táctiles */
+@media (hover: none) and (pointer: coarse) {
+    .rack-modulo:hover {
+        transform: none !important;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.5) !important;
+        border-color: #1e3a5f !important;
+    }
+    .rack-card:hover {
+        transform: none !important;
+        border-color: var(--border-color) !important;
+    }
+}
+
+/* Fix mapa 2D en móvil */
+@media (max-width: 768px) {
+    #gridRacksContainer {
+        width: 100% !important;
+        max-width: 100% !important;
+    }
+    .rack-modulo {
+        min-width: 0 !important;
+    }
+}
 
     </style>
     <!-- LECTOR DE CÓDIGO DE BARRAS INDUSTRIAL -->
@@ -1438,6 +1473,51 @@
                 console.error("Error cargando personal:", e);
             }
         }
+
+        let _hbTimer = null, _onlineTimer = null;
+
+function iniciarHeartbeat() {
+    detenerHeartbeat();
+    const ping = () => {
+        if (!usuarioActual.nombre) return;
+        fetch(`${API_URL}/api/personal/heartbeat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ nombre: usuarioActual.nombre })
+        }).catch(() => {});
+    };
+    ping();
+    _hbTimer = setInterval(ping, 45000);
+    cargarPersonalEnLinea();
+    _onlineTimer = setInterval(cargarPersonalEnLinea, 60000);
+}
+
+function detenerHeartbeat() {
+    if (_hbTimer) { clearInterval(_hbTimer); _hbTimer = null; }
+    if (_onlineTimer) { clearInterval(_onlineTimer); _onlineTimer = null; }
+}
+
+async function cargarPersonalEnLinea() {
+    try {
+        const res = await fetch(`${API_URL}/api/personal/online`);
+        if (!res.ok) return;
+        const online = await res.json();
+        const setOnline = new Set((online || []).map(p => (p.nombre || '').toUpperCase()));
+
+        document.querySelectorAll('#tablaPersonalBody tr[data-nombre]').forEach(tr => {
+            const nom = tr.getAttribute('data-nombre');
+            const dot = tr.querySelector('.dot-online');
+            if (dot) {
+                const activo = setOnline.has(nom);
+                dot.style.background = activo ? 'var(--kpa-green)' : 'var(--text-muted)';
+                dot.style.boxShadow = activo ? '0 0 8px var(--kpa-green)' : 'none';
+            }
+        });
+
+        const kpi = document.getElementById('kpiPersonalOnline');
+        if (kpi) kpi.textContent = `${online.length} en línea`;
+    } catch (e) {}
+}
                     function verificarProcedenciaOrigen() {
             const procedencia = document.getElementById('origenProcedencia').value;
             const detallesRack = document.getElementById('detallesRackOrigen');
@@ -1452,28 +1532,33 @@
         }
 
         function cambiarVistaInventario(vista) {
-            const elTabla = document.getElementById('vistaTablaInventario');
-            const elMapa = document.getElementById('vistaMapaRacks');
-            const btnTabla = document.getElementById('btnVerTabla');
-            const btnMapa = document.getElementById('btnVerMapa');
+    const elTabla   = document.getElementById('vistaTablaInventario');
+    const elMapa    = document.getElementById('vistaMapaRacks');
+    const btnTabla  = document.getElementById('btnVerTabla');
+    const btnMapa   = document.getElementById('btnVerMapa');
+    const cardUbicar = document.querySelector('#tab-ubicar .card');
 
-            if (vista === 'mapa') {
-                elTabla.style.display = 'none';
-                elMapa.style.display = 'block';
-                btnMapa.style.background = 'var(--kpa-blue)';
-                btnMapa.style.color = '#fff';
-                btnTabla.style.background = 'var(--bg-card)';
-                btnTabla.style.color = 'var(--text-muted)';
-                renderizarMapaRacks();
-            } else {
-                elTabla.style.display = 'block';
-                elMapa.style.display = 'none';
-                btnTabla.style.background = 'var(--kpa-blue)';
-                btnTabla.style.color = '#fff';
-                btnMapa.style.background = 'var(--bg-card)';
-                btnMapa.style.color = 'var(--text-muted)';
-            }
-        }
+    if (vista === 'mapa') {
+        elTabla.style.display = 'none';
+        elMapa.style.display  = 'block';
+        btnMapa.style.background  = 'var(--kpa-blue)';
+        btnMapa.style.color       = '#fff';
+        btnTabla.style.background = 'var(--bg-card)';
+        btnTabla.style.color      = 'var(--text-muted)';
+        renderizarMapaRacks();
+        cardUbicar?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+        elTabla.style.display = 'block';
+        elMapa.style.display  = 'none';
+        btnTabla.style.background = 'var(--kpa-blue)';
+        btnTabla.style.color      = '#fff';
+        btnMapa.style.background  = 'var(--bg-card)';
+        btnMapa.style.color       = 'var(--text-muted)';
+        requestAnimationFrame(() => {
+            cardUbicar?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+    }
+}
 
        function renderizarMapaRacks() {
             const grid = document.getElementById('gridRacksContainer');
@@ -1552,15 +1637,15 @@
         }
 
 
-        // Al tocar un rack en el mapa, regresa a la tabla y lo filtra al instante
         function filtrarDesdeRack(numeroRack) {
-            cambiarVistaInventario('tabla');
-            const selectRack = document.getElementById('filtroRackInventario');
-            if (selectRack) {
-                selectRack.value = `RACK ${numeroRack}`;
-                aplicarFiltrosInventario();
-            }
-        }
+    cambiarVistaInventario('tabla');
+    const selectRack = document.getElementById('filtroRackInventario');
+    if (selectRack) {
+        selectRack.value = `RACK ${numeroRack}`;
+        aplicarFiltrosInventario();
+    }
+    document.querySelector('#tab-ubicar .card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 
        async function cargarInventarioCompleto() {
             const tbody = document.getElementById('tablaUbicacionBody');
@@ -1619,88 +1704,90 @@
     renderizarMapaRacks();
 }
        function aplicarFiltrosInventario() {
-            const tbody = document.getElementById('tablaUbicacionBody');
-            if (!tbody) return;
+    const tbody = document.getElementById('tablaUbicacionBody');
+    if (!tbody) return;
 
-            const texto = (document.getElementById('inputBuscarMaterial').value || '').trim().toUpperCase();
-            const rackSeleccionado = (document.getElementById('filtroRackInventario').value || '').trim().toUpperCase();
+    const texto = (document.getElementById('inputBuscarMaterial').value || '').trim().toUpperCase();
+    const rackSeleccionado = (document.getElementById('filtroRackInventario').value || '').trim().toUpperCase();
 
-            if (!listaInventarioGlobal || listaInventarioGlobal.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">No hay materiales en inventario WIP.</td></tr>`;
-                return;
-            }
+    if (!listaInventarioGlobal || listaInventarioGlobal.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">No hay materiales en inventario WIP.</td></tr>`;
+        return;
+    }
 
-            // Extraemos solo el número puro del filtro (ej: "RACK 1" -> "1")
-            const numRackFiltro = rackSeleccionado ? rackSeleccionado.replace(/RACK/gi, '').replace(/R/gi, '').trim() : '';
+    const numRackFiltro = rackSeleccionado
+        .replace(/^RACK\s*/i, '')
+        .replace(/^R\s*/i, '')
+        .trim();
 
-            const filtrados = listaInventarioGlobal.filter(item => {
-                //  SI ES DE LOTE 6 O DE PISO, NO LO MUESTRA EN LA TABLA DE RACKS
-                const esFueraDeRacks = String(item.rack || '').toUpperCase() === 'LOTE 6' || 
-                                       String(item.rack || '').toUpperCase() === 'PISO' ||
-                                       String(item.ubicacion_destino || '').toUpperCase().includes('LOTE 6') ||
-                                       String(item.ubicacion_destino || '').toUpperCase().includes('PISO');
-                if (esFueraDeRacks) return false;
+    const matchTextoRack = texto.match(/^RACK\s*R?(\d+)$/i);
+    const rackDesdeTexto = matchTextoRack ? matchTextoRack[1] : '';
 
-                const proyecto = (item.proyecto || '').toUpperCase();
-                const operador = (item.personal || item.nombre_operador || '').toUpperCase();
-                
-                
-                let ubicacionLimpia = (item.ubicacion_destino || 'N/A')
-                    .replace(/RACK\s+R/gi, 'RACK ')
-                    .replace(/Nivel:\s*N/gi, 'Nivel ')
-                    .replace(/Pos:\s*/gi, 'Posición ');
+    const filtrados = listaInventarioGlobal.filter(item => {
+        const esFueraDeRacks = String(item.rack || '').toUpperCase() === 'LOTE 6' ||
+                               String(item.rack || '').toUpperCase() === 'PISO' ||
+                               String(item.ubicacion_destino || '').toUpperCase().includes('LOTE 6') ||
+                               String(item.ubicacion_destino || '').toUpperCase().includes('PISO');
+        if (esFueraDeRacks) return false;
 
-                // Extraemos el número exacto del rack del material
-                let numRackItem = '';
-                if (item.rack && item.rack !== 'N/A') {
-                    numRackItem = String(item.rack).replace(/RACK/gi, '').replace(/R/gi, '').trim();
-                } else if (item.ubicacion_destino) {
-                    const match = item.ubicacion_destino.match(/RACK\s*([0-9]+)/i);
-                    if (match) numRackItem = match[1].trim();
-                }
+        const proyecto = (item.proyecto || '').toUpperCase();
+        const operador = (item.personal || item.nombre_operador || '').toUpperCase();
 
-                const coincideTexto = !texto || proyecto.includes(texto) || operador.includes(texto);
-                // Comparación matemática exacta (1 === 1, no 19 === 1)
-                const coincideRack = !numRackFiltro || numRackItem === numRackFiltro;
-
-                return coincideTexto && coincideRack;
-            });
-
-            if (filtrados.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">No se encontraron materiales en este Rack.</td></tr>`;
-                return;
-            }
-
-            tbody.innerHTML = '';
-            filtrados.forEach(item => {
-                let ubicacionLimpia = (item.ubicacion_destino || 'N/A')
-                    .replace(/RACK\s+R/gi, 'RACK ')
-                    .replace(/Nivel:\s*N/gi, 'Nivel ')
-                    .replace(/Pos:\s*/gi, 'Posición ');
-
-                let fProceso = item.fecha_proceso ? String(item.fecha_proceso).split('T')[0] : 'No asignada';
-                let fRegistro = 'Reciente';
-                if (item.fecha_hora && item.fecha_hora !== 'Reciente') {
-                    const d = new Date(item.fecha_hora);
-                    fRegistro = !isNaN(d.getTime()) ? d.toLocaleDateString('es-MX') : String(item.fecha_hora).split('T')[0];
-                }
-
-                tbody.innerHTML += `
-                    <tr>
-                        <td><strong style="font-size: 14px; letter-spacing: 0.5px;">${(item.proyecto || 'GENERAL').toUpperCase()}</strong></td>
-                        <td><strong style="color:var(--warning); font-size: 15px;">${item.piezas || 0} pzas</strong></td>
-                        <td>
-                            <span style="color: #60a5fa; font-weight: bold;">${ubicacionLimpia}</span>
-                        </td>
-                        <td>${item.personal || item.nombre_operador || 'Operador KPA'}</td>
-                        <td>
-                            <div style="margin-bottom: 4px;"><strong>Fecha Registro:</strong> ${fRegistro}</div>
-                            <small style="color: var(--kpa-green); font-weight: bold; font-size: 12px;">Fecha Proceso: ${fProceso}</small>
-                        </td>
-                    </tr>
-                `;
-            });
+        let numRackItem = '';
+        if (item.rack && item.rack !== 'N/A') {
+            numRackItem = String(item.rack).toUpperCase()
+                .replace(/^RACK\s*/i, '')
+                .replace(/^R\s*/i, '')
+                .trim();
+        } else if (item.ubicacion_destino) {
+            const m = item.ubicacion_destino.match(/RACK\s*R?(\d+)/i);
+            if (m) numRackItem = m[1];
         }
+
+        const rackObjetivo = numRackFiltro || rackDesdeTexto;
+        const coincideRack = !rackObjetivo || numRackItem === rackObjetivo;
+
+        const esPatronRack = !!rackDesdeTexto;
+        const coincideTexto = esPatronRack || !texto ||
+                              proyecto.includes(texto) ||
+                              operador.includes(texto);
+
+        return coincideTexto && coincideRack;
+    });
+
+    if (filtrados.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">No se encontraron materiales en este Rack.</td></tr>`;
+        return;
+    }
+
+    tbody.innerHTML = '';
+    filtrados.forEach(item => {
+        let ubicacionLimpia = (item.ubicacion_destino || 'N/A')
+            .replace(/RACK\s+R/gi, 'RACK ')
+            .replace(/Nivel:\s*N/gi, 'Nivel ')
+            .replace(/Pos:\s*/gi, 'Posición ');
+
+        let fProceso = item.fecha_proceso ? String(item.fecha_proceso).split('T')[0] : 'No asignada';
+        let fRegistro = 'Reciente';
+        if (item.fecha_hora && item.fecha_hora !== 'Reciente') {
+            const d = new Date(item.fecha_hora);
+            fRegistro = !isNaN(d.getTime()) ? d.toLocaleDateString('es-MX') : String(item.fecha_hora).split('T')[0];
+        }
+
+        tbody.innerHTML += `
+            <tr>
+                <td><strong style="font-size: 14px; letter-spacing: 0.5px;">${(item.proyecto || 'GENERAL').toUpperCase()}</strong></td>
+                <td><strong style="color:var(--warning); font-size: 15px;">${item.piezas || 0} pzas</strong></td>
+                <td><span style="color: #60a5fa; font-weight: bold;">${ubicacionLimpia}</span></td>
+                <td>${item.personal || item.nombre_operador || 'Operador KPA'}</td>
+                <td>
+                    <div style="margin-bottom: 4px;"><strong>Fecha Registro:</strong> ${fRegistro}</div>
+                    <small style="color: var(--kpa-green); font-weight: bold; font-size: 12px;">Fecha Proceso: ${fProceso}</small>
+                </td>
+            </tr>
+        `;
+    });
+}
 
         
         // ====================================================================
@@ -1990,89 +2077,75 @@
         
 
        function seleccionarAccion(tipo, elemento) {
-            tipoMovimientoSeleccionado = tipo;
-            
-            document.querySelectorAll('.action-btn').forEach(btn => btn.classList.remove('active'));
-            if (elemento) elemento.classList.add('active');
-            
-            document.getElementById('formMovimiento').style.display = 'block';
-            // Limpia el selector de destino para la nueva captura
-            const selectRack = document.getElementById('rackDestino');
-            if (selectRack) {
-                selectRack.value = '';
-                verificarDestinoLote6();
-            }
-            // PONE AUTOMÁTICAMENTE LA FECHA DE HOY
-            const campoFecha = document.getElementById('inputFechaProceso');
-            if (campoFecha && !campoFecha.value) {
-                campoFecha.value = new Date().toISOString().split('T')[0];
-            }
+    tipoMovimientoSeleccionado = tipo;
 
-            const bloqueOrigen = document.getElementById('bloqueOrigen');
-            const bloqueDestino = document.getElementById('bloqueDestino');
-            const labelOrigen = document.getElementById('labelOrigenDestino');
-            const selectProcedencia = document.getElementById('origenProcedencia');
-            const detallesRackOrigen = document.getElementById('detallesRackOrigen');
-            
-            const destinoRackContainer = document.getElementById('destinoRackContainer');
-            const destinoSalidaContainer = document.getElementById('destinoSalidaContainer');
+    document.querySelectorAll('.action-btn').forEach(btn => btn.classList.remove('active'));
+    if (elemento) elemento.classList.add('active');
 
-            if (tipo === 'ENTRADA') {
-                bloqueOrigen.style.display = 'block';
-                bloqueDestino.style.display = 'block';
-                destinoRackContainer.style.display = 'block';
-                destinoSalidaContainer.style.display = 'none';
-                 // APAGA SALIDA Y PRENDE ENTRADA
-                document.getElementById('contenedorTarimasSalida').style.display = 'none';
-                document.getElementById('contenedorProcedenciaNormal').style.display = 'flex';
+    document.getElementById('formMovimiento').style.display = 'block';
+    const selectRack = document.getElementById('rackDestino');
+    if (selectRack) {
+        selectRack.value = '';
+        verificarDestinoLote6();
+    }
+    const campoFecha = document.getElementById('inputFechaProceso');
+    if (campoFecha && !campoFecha.value) {
+        campoFecha.value = new Date().toISOString().split('T')[0];
+    }
 
-                if (labelOrigen) labelOrigen.innerText = "Ubicación / Procedencia de Origen (De dónde entra):";
-                if (selectProcedencia) {
-                    selectProcedencia.value = "PRODUCCION";
-                    selectProcedencia.disabled = false;
-                }
-                if (detallesRackOrigen) detallesRackOrigen.style.display = 'none';
+    const bloqueOrigen = document.getElementById('bloqueOrigen');
+    const bloqueDestino = document.getElementById('bloqueDestino');
+    const labelOrigen = document.getElementById('labelOrigenDestino');
+    const selectProcedencia = document.getElementById('origenProcedencia');
+    const detallesRackOrigen = document.getElementById('detallesRackOrigen');
+    const destinoRackContainer = document.getElementById('destinoRackContainer');
+    const destinoSalidaContainer = document.getElementById('destinoSalidaContainer');
 
-                        } else if (tipo === 'SALIDA') {
-            bloqueOrigen.style.display = 'block';   
-            bloqueDestino.style.display = 'block';  
-            destinoRackContainer.style.display = 'none';     
-            destinoSalidaContainer.style.display = 'block';  
-            // PRENDE SALIDA Y APAGA ENTRADA
-                document.getElementById('contenedorTarimasSalida').style.display = 'block';
-                document.getElementById('contenedorProcedenciaNormal').style.display = 'none';
-                if (detallesRackOrigen) detallesRackOrigen.style.display = 'none';
+    if (tipo === 'ENTRADA') {
+        bloqueOrigen.style.display = 'block';
+        bloqueDestino.style.display = 'block';
+        destinoRackContainer.style.display = 'block';
+        destinoSalidaContainer.style.display = 'none';
+        document.getElementById('contenedorTarimasSalida').style.display = 'none';
+        document.getElementById('contenedorProcedenciaNormal').style.display = 'flex';
+        if (labelOrigen) labelOrigen.innerText = "Ubicación / Procedencia de Origen (De dónde entra):";
+        if (selectProcedencia) { selectProcedencia.value = "PRODUCCION"; selectProcedencia.disabled = false; }
+        if (detallesRackOrigen) detallesRackOrigen.style.display = 'none';
 
-            // Muestra el selector inteligente de tarimas y oculta los manuales
-            const contTarimas = document.getElementById('contenedorTarimasSalida');
-            if (contTarimas) contTarimas.style.display = 'block';
-            if (selectProcedencia && selectProcedencia.parentElement) selectProcedencia.parentElement.style.display = 'none';
-            if (detallesRackOrigen) detallesRackOrigen.style.display = 'none';
+    } else if (tipo === 'SALIDA') {
+        bloqueOrigen.style.display = 'block';
+        bloqueDestino.style.display = 'block';
+        destinoRackContainer.style.display = 'none';
+        destinoSalidaContainer.style.display = 'block';
+        document.getElementById('contenedorTarimasSalida').style.display = 'block';
+        document.getElementById('contenedorProcedenciaNormal').style.display = 'none';
+        if (detallesRackOrigen) detallesRackOrigen.style.display = 'none';
+        if (selectProcedencia && selectProcedencia.parentElement) selectProcedencia.parentElement.style.display = 'none';
+        if (labelOrigen) labelOrigen.innerText = "Ubicación en Inventario:";
+        if (typeof actualizarTarimasDisponiblesSalida === 'function') actualizarTarimasDisponiblesSalida();
 
-            if (labelOrigen) labelOrigen.innerText = "Ubicación en Inventario:";
-            
-            // Busca las tarimas disponibles del proyecto
-            if (typeof actualizarTarimasDisponiblesSalida === 'function') {
-                actualizarTarimasDisponiblesSalida();
-            }
-            } else if (tipo === 'REUBICACION') {
-                bloqueOrigen.style.display = 'block';
-                bloqueDestino.style.display = 'block';
-                destinoRackContainer.style.display = 'block';    // Pide rack destino porque es reubicación interna
-                destinoSalidaContainer.style.display = 'none';
+    } else if (tipo === 'REUBICACION') {
+        bloqueOrigen.style.display = 'block';
+        bloqueDestino.style.display = 'block';
+        destinoRackContainer.style.display = 'block';
+        destinoSalidaContainer.style.display = 'none';
+        const contTarimas = document.getElementById('contenedorTarimasSalida');
+        if (contTarimas) contTarimas.style.display = 'none';
+        if (labelOrigen) labelOrigen.innerText = "Rack de Origen (De dónde se mueve):";
+        if (selectProcedencia) { selectProcedencia.value = "OTRO RACK WIP"; selectProcedencia.disabled = true; }
+        if (detallesRackOrigen) detallesRackOrigen.style.display = 'block';
+    }
 
-                // APAGA EL SELECTOR INTELIGENTE DE SALIDA EN REUBICACIÓN
-            const contTarimas = document.getElementById('contenedorTarimasSalida');
-            if (contTarimas) contTarimas.style.display = 'none';
-
-                if (labelOrigen) labelOrigen.innerText = "Rack de Origen (De dónde se mueve):";
-                if (selectProcedencia) {
-                    selectProcedencia.value = "OTRO RACK WIP";
-                    selectProcedencia.disabled = true;
-                }
-                if (detallesRackOrigen) detallesRackOrigen.style.display = 'block';
-            }
+    //  FIX MÓVIL: fuerza reflow para eliminar el área negra
+    requestAnimationFrame(() => {
+        const card = document.querySelector('#stepOperacion .card');
+        if (card) {
+            card.style.display = 'none';
+            void card.offsetHeight;
+            card.style.display = '';
         }
+    });
+}
         async function buscarSugerencias(query) {
     const contenedor = document.getElementById('sugerenciasLista');
     const texto = (query || '').trim().toUpperCase();
@@ -2227,47 +2300,60 @@ document.addEventListener('click', (e) => {
             mensaje.style.color = 'var(--kpa-blue)';
             mensaje.textContent = 'Guardando movimiento...';
 
-            try {
-                const response = await fetch(`${API_URL}/api/movimientos`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
+                            try {
+                    const response = await fetch(`${API_URL}/api/movimientos`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
 
-                if (!response.ok) throw new Error("Error en el servidor al guardar");
-                
-                mensaje.style.color = 'var(--kpa-green)';
-                mensaje.textContent = '¡Movimiento guardado con éxito!';
+                    //  Manejo de RACK OCUPADO (409)
+                    if (response.status === 409) {
+                        const errData = await response.json();
+                        const ok = confirm(`${errData.detalle}\n\n¿Deseas agregar OTRA tarima en ese mismo slot de todos modos?`);
+                        if (!ok) {
+                            mensaje.style.color = 'var(--warning)';
+                            mensaje.textContent = 'Operación cancelada por el operador.';
+                            return;
+                        }
+                        payload.confirmar_rack_ocupado = true;
+                        return registrarMovimiento(e);
+                    }
 
-                await cargarInventarioCompleto();
-                if (typeof cargarLote6 === 'function') await cargarLote6();
-                if (typeof cargarPiso === 'function') await cargarPiso();
-                if (typeof renderizarMapaRacks === 'function') renderizarMapaRacks();
+                    if (!response.ok) throw new Error("Error en el servidor al guardar");
 
-                document.getElementById('proyectoInput').value = '';
-                document.getElementById('inputPiezas').value = '';
-                const selectRack = document.getElementById('rackDestino');
-                if (selectRack) {
-                    selectRack.value = '';
-                    verificarDestinoLote6();
-                }
-                const selectComp = document.getElementById('selectComponente');
-                if (selectComp) selectComp.value = '';
-                const inputOtro = document.getElementById('inputComponenteOtro');
-                if (inputOtro) { inputOtro.value = ''; inputOtro.style.display = 'none'; }
-                const vistaPrevia = document.getElementById('vistaPreviaMaterial');
-                if (vistaPrevia) vistaPrevia.style.display = 'none';
-                const inputNota = document.getElementById('inputNotaLote6');
-                if (inputNota) inputNota.value = '';
-                document.getElementById('inputFechaProceso').value = new Date().toISOString().split('T')[0];
+                    mensaje.style.color = 'var(--kpa-green)';
+                    mensaje.textContent = '¡Movimiento guardado con éxito!';
 
-                setTimeout(() => { mensaje.textContent = ''; }, 3500);
-            } catch (err) {
-                console.error("Error al guardar:", err);
-                mensaje.style.color = 'var(--danger)';
-                mensaje.textContent = 'Error al guardar el movimiento. Revisa la consola.';
-            }
-        }   
+                    await cargarInventarioCompleto();
+                    if (typeof cargarLote6 === 'function') await cargarLote6();
+                    if (typeof cargarPiso === 'function') await cargarPiso();
+                    if (typeof renderizarMapaRacks === 'function') renderizarMapaRacks();
+
+                    document.getElementById('proyectoInput').value = '';
+                    document.getElementById('inputPiezas').value = '';
+                    const selectRack = document.getElementById('rackDestino');
+                    if (selectRack) {
+                        selectRack.value = '';
+                        verificarDestinoLote6();
+                    }
+                    const selectComp = document.getElementById('selectComponente');
+                    if (selectComp) selectComp.value = '';
+                    const inputOtro = document.getElementById('inputComponenteOtro');
+                    if (inputOtro) { inputOtro.value = ''; inputOtro.style.display = 'none'; }
+                    const vistaPrevia = document.getElementById('vistaPreviaMaterial');
+                    if (vistaPrevia) vistaPrevia.style.display = 'none';
+                    const inputNota = document.getElementById('inputNotaLote6');
+                    if (inputNota) inputNota.value = '';
+                    document.getElementById('inputFechaProceso').value = new Date().toISOString().split('T')[0];
+
+                    setTimeout(() => { mensaje.textContent = ''; }, 3500);
+                            } catch (err) {
+                                console.error("Error al guardar:", err);
+                                mensaje.style.color = 'var(--danger)';
+                                mensaje.textContent = 'Error al guardar el movimiento. Revisa la consola.';
+                            }
+                        }   
     
         
 
@@ -2660,9 +2746,12 @@ document.addEventListener('click', (e) => {
             }
 
             aplicarSesionEnPantalla();
+            iniciarHeartbeat();
         }
 
         function cerrarSesion() {
+            detenerHeartbeat();
+
             localStorage.removeItem('kpa_usuario_activo'); // Borra sesión del cel
             usuarioActual = { rol: '', nombre: '', turno: '' };
             document.getElementById('stepIdentificacion').style.display = 'block';
@@ -2679,6 +2768,7 @@ document.addEventListener('click', (e) => {
             const selectTurno = document.getElementById('turnoFijo');
             if (selectTurno) selectTurno.value = detectarTurnoActual();
         }
+
 
         async function agregarPersonal(e) {
             e.preventDefault();
@@ -2770,15 +2860,18 @@ document.addEventListener('click', (e) => {
                     ? '<span style="color: var(--kpa-green); font-size: 11px; font-weight: bold;">Super Admin</span>' 
                     : `<button onclick="eliminarPersonal(${p.id_operador || p.id})" class="btn-danger" style="cursor: pointer;">Eliminar</button>`;
 
-                tbody.innerHTML += `
-                    <tr>
-                        <td>#${p.id_operador || p.id || 'BD'}</td>
-                        <td><span style="color: ${p.rol === 'ADMIN' ? 'var(--warning)' : 'var(--kpa-cyan)'}; font-weight: bold;">${p.rol}</span></td>
-                        <td><strong>${p.nombre}</strong></td>
-                        <td>${claveVisible}</td>
-                        <td>${botonAccion}</td>
-                    </tr>
-                `;
+                    tbody.innerHTML += `
+                        <tr data-nombre="${(p.nombre || '').toUpperCase()}">
+                            <td>#${p.id_operador || p.id || 'BD'}</td>
+                            <td><span style="color: ${p.rol === 'ADMIN' ? 'var(--warning)' : 'var(--kpa-cyan)'}; font-weight: bold;">${p.rol}</span></td>
+                            <td>
+                                <span class="dot-online" style="display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--text-muted); margin-right:8px; vertical-align:middle;"></span>
+                                <strong>${p.nombre}</strong>
+                            </td>
+                            <td>${claveVisible}</td>
+                            <td>${botonAccion}</td>
+                        </tr>
+                    `;
             });
         }
 

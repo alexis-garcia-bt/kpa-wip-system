@@ -54,6 +54,10 @@ db.query("ALTER TABLE operadores ADD COLUMN pin VARCHAR(50)", (err) => {
         console.log(" [KPA BD]: Columna 'pin' verificada y lista en Clever Cloud.");
     }
 });
+db.query("ALTER TABLE operadores ADD COLUMN last_seen DATETIME NULL", (err) => {
+    if (err && err.code !== 'ER_DUP_FIELDNAME') console.log("Nota last_seen:", err.message);
+    else console.log(" [KPA BD]: Columna 'last_seen' verificada.");
+});
 
 // Endpoints de la API
 app.get('/api/proyecto/:query', (req, res) => {
@@ -332,33 +336,77 @@ app.post('/api/movimientos', (req, res) => {
             fechaProcesoVal = null;
         }
 
+
+        // ============ VALIDACIÓN DE RACK OCUPADO ============
+const validarRackOcupado = (cb) => {
+    if (tipoMov !== 'ENTRADA') return cb();
+    if (rackDestinoRaw === 'PISO' || rackDestinoRaw === 'LOTE 6') return cb();
+
+    const rackLimpio = rackDestinoRaw.replace(/^RACK\s*/i, '').replace(/^R\s*/i, '').trim();
+    const nivelLimpio = String(nivelDestinoFinal).trim();
+    const ladoLimpio = String(ladoDestinoFinal || '').toUpperCase().trim();
+    const ladoBusqueda = ladoLimpio.includes('IZQ') ? '%IZQ%'
+                      : ladoLimpio.includes('DER') ? '%DER%'
+                      : ladoLimpio.includes('AMBOS') ? '%AMBOS%'
+                      : `%${ladoLimpio}%`;
+
+    const sqlCheck = `
+        SELECT COUNT(*) AS ocupados
+        FROM movimientos
+        WHERE tipo_movimiento IN ('ENTRADA','REUBICACION')
+          AND rack = ?
+          AND nivel = ?
+          AND (UPPER(lado) LIKE ? OR UPPER(lado) LIKE '%AMBOS%' OR UPPER(lado) LIKE '%MANGA%')
+    `;
+
+    db.query(sqlCheck, [rackLimpio, nivelLimpio, ladoBusqueda], (err, filas) => {
+        if (err) {
+            console.error("Error validando rack ocupado:", err.message);
+            return cb();
+        }
+        const ocupados = (filas && filas[0] && filas[0].ocupados) || 0;
+        if (ocupados > 0 && !data.confirmar_rack_ocupado) {
+            return res.status(409).json({
+                success: false,
+                error: 'RACK_OCUPADO',
+                detalle: `El Rack ${rackLimpio}, Nivel ${nivelLimpio}, Lado ${ladoLimpio} ya tiene ${ocupados} tarima(s) registrada(s).`,
+                rack: rackLimpio, nivel: nivelLimpio, lado: ladoLimpio, ocupados
+            });
+        }
+        cb();
+    });
+};
+
         const sqlInsert = `
             INSERT INTO movimientos 
             (id_material, id_operador, tipo_movimiento, proyecto, piezas, fecha_proceso, ubicacion_origen, ubicacion_destino, rack, nivel, lado, posicion, nombre_operador) 
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `;
+        
 
-        db.query(sqlInsert, [
-            idMaterialVal,
-            idOperadorVal,
-            tipoMov,
-            data.proyecto ? data.proyecto.toUpperCase().trim() : 'GENERAL',
-            data.piezas || 0,
-            fechaProcesoVal,
-            ubicacionOrigenVal,
-            ubicacionDestinoVal,
-            rackDestinoFinal,
-            nivelDestinoFinal,
-            ladoDestinoFinal,
-            posDestinoFinal,
-            nombreOperadorVal
-        ], (err, resultado) => {
-            if (err) {
-                console.error("Error al insertar en BD:", err.message);
-                return res.status(500).json({ success: false, error: err.message });
-            }
-            res.json({ success: true, id: resultado.insertId });
-        });
+                     validarRackOcupado(() => {
+                    db.query(sqlInsert, [
+                        idMaterialVal,
+                        idOperadorVal,
+                        tipoMov,
+                        data.proyecto ? data.proyecto.toUpperCase().trim() : 'GENERAL',
+                        data.piezas || 0,
+                        fechaProcesoVal,
+                        ubicacionOrigenVal,
+                        ubicacionDestinoVal,
+                        rackDestinoFinal,
+                        nivelDestinoFinal,
+                        ladoDestinoFinal,
+                        posDestinoFinal,
+                        nombreOperadorVal
+                    ], (err, resultado) => {
+                        if (err) {
+                            console.error("Error al insertar en BD:", err.message);
+                            return res.status(500).json({ success: false, error: err.message });
+                        }
+                        res.json({ success: true, id: resultado.insertId });
+                    });
+                });
     });
 });
 
@@ -391,17 +439,48 @@ app.get('/api/personal', (req, res) => {
         }
         
         const operadoresMapeados = filas.map(op => ({
-            id_operador: op.id_operador || op.id || 1,
-            rol: (op.rol || op.tipo || 'MONTACARGUISTA').toUpperCase(),
-            nombre: (op.nombre || op.nombre_operador || 'OPERADOR').toUpperCase(),
-            turno: op.turno || 'MATUTINO',
-            pin: op.pin || op.password || ''
-        }));
+    id_operador: op.id_operador || op.id || 1,
+    rol: (op.rol || op.tipo || 'MONTACARGUISTA').toUpperCase(),
+    nombre: (op.nombre || op.nombre_operador || 'OPERADOR').toUpperCase(),
+    turno: op.turno || 'MATUTINO',
+    pin: op.pin || op.password || '',
+    last_seen: op.last_seen || null
+}));
 
         res.json(operadoresMapeados.length > 0 ? operadoresMapeados : operadoresCompletos);
     });
 });
 
+
+    // Heartbeat: el frontend lo llama cada 45s
+app.post('/api/personal/heartbeat', (req, res) => {
+    if (!db) return res.json({ ok: false });
+    const nombre = (req.body?.nombre || '').toUpperCase().trim();
+    if (!nombre) return res.json({ ok: false });
+    db.query("UPDATE operadores SET last_seen = NOW() WHERE UPPER(nombre) = ?", [nombre], (err) => {
+        if (err) console.error("heartbeat error:", err.message);
+        res.json({ ok: !err });
+    });
+});
+
+// Lista de en línea: quienes pingearon en los últimos 2 minutos
+app.get('/api/personal/online', (req, res) => {
+    if (!db) return res.json([]);
+    const sql = `
+        SELECT id_operador AS id, nombre, rol, turno, last_seen
+        FROM operadores
+        WHERE last_seen IS NOT NULL
+          AND last_seen >= (NOW() - INTERVAL 2 MINUTE)
+        ORDER BY last_seen DESC
+    `;
+    db.query(sql, (err, filas) => {
+        if (err) {
+            console.error("online error:", err.message);
+            return res.json([]);
+        }
+        res.json(filas || []);
+    });
+});
 
 app.post('/api/personal', (req, res) => {
     if (!db) return res.status(500).json({ error: 'Base de datos no conectada' });
