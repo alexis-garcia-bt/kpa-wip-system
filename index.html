@@ -148,6 +148,10 @@
    Optimizado para celular y uso con pulgares
     */
 @media screen and (max-width: 768px) {
+        /* FIX DEFINITIVO: Quita el recorte que causa el fondo negro en celular */
+    .card { 
+        overflow: visible !important; 
+    }
     /* 1. Reset limpio sin desbordamientos laterales */
     html, body {
         overflow-x: hidden !important;
@@ -1459,6 +1463,9 @@ body { min-height: 100dvh; }
         window.onload = async () => { 
             await cargarPersonalBD(); 
             await cargarInventarioCompleto();
+            if(usuarioActual && usuarioActual.nombre) {
+        iniciarHeartbeat();
+    }
         };
 
         async function cargarPersonalBD() {
@@ -1546,7 +1553,7 @@ async function cargarPersonalEnLinea() {
         btnTabla.style.background = 'var(--bg-card)';
         btnTabla.style.color      = 'var(--text-muted)';
         renderizarMapaRacks();
-        cardUbicar?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
         elTabla.style.display = 'block';
         elMapa.style.display  = 'none';
@@ -1554,9 +1561,9 @@ async function cargarPersonalEnLinea() {
         btnTabla.style.color      = '#fff';
         btnMapa.style.background  = 'var(--bg-card)';
         btnMapa.style.color       = 'var(--text-muted)';
-        requestAnimationFrame(() => {
-            cardUbicar?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        });
+                setTimeout(() => {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }, 50);
     }
 }
 
@@ -1644,7 +1651,9 @@ async function cargarPersonalEnLinea() {
         selectRack.value = `RACK ${numeroRack}`;
         aplicarFiltrosInventario();
     }
-    document.querySelector('#tab-ubicar .card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        setTimeout(() => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }, 50);
 }
 
        async function cargarInventarioCompleto() {
