@@ -457,27 +457,25 @@ app.post('/api/personal/heartbeat', (req, res) => {
     if (!db) return res.json({ ok: false });
     const nombre = (req.body?.nombre || '').toUpperCase().trim();
     if (!nombre) return res.json({ ok: false });
-    db.query("UPDATE operadores SET last_seen = NOW() WHERE UPPER(nombre) = ?", [nombre], (err) => {
-        if (err) console.error("heartbeat error:", err.message);
+        db.query("UPDATE operadores SET last_seen = NOW() WHERE UPPER(nombre) LIKE ?", [`%${nombre}%`], (err) => {
+                    if (err) console.error("heartbeat error:", err.message);
         res.json({ ok: !err });
     });
 });
+
 
 // Lista de en línea: quienes pingearon en los últimos 2 minutos
 app.get('/api/personal/online', (req, res) => {
     if (!db) return res.json([]);
     const sql = `
-        SELECT id_operador AS id, nombre, rol, turno, last_seen
+        SELECT id_operador AS id, UPPER(TRIM(nombre)) AS nombre, rol, turno, last_seen
         FROM operadores
         WHERE last_seen IS NOT NULL
           AND last_seen >= (NOW() - INTERVAL 2 MINUTE)
         ORDER BY last_seen DESC
     `;
     db.query(sql, (err, filas) => {
-        if (err) {
-            console.error("online error:", err.message);
-            return res.json([]);
-        }
+        if (err) return res.json([]);
         res.json(filas || []);
     });
 });

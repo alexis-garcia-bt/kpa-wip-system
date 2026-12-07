@@ -2044,6 +2044,8 @@ async function cargarPersonalEnLinea() {
     if (pestana === 'lote6') cargarLote6();
     if (pestana === 'piso') cargarPiso();
 
+    window.scrollTo(0, 0);
+
     
 }
       
@@ -2145,15 +2147,8 @@ async function cargarPersonalEnLinea() {
         if (detallesRackOrigen) detallesRackOrigen.style.display = 'block';
     }
 
-    //  FIX MÓVIL: fuerza reflow para eliminar el área negra
-    requestAnimationFrame(() => {
-        const card = document.querySelector('#stepOperacion .card');
-        if (card) {
-            card.style.display = 'none';
-            void card.offsetHeight;
-            card.style.display = '';
-        }
-    });
+    
+    
 }
         async function buscarSugerencias(query) {
     const contenedor = document.getElementById('sugerenciasLista');
@@ -2755,7 +2750,8 @@ document.addEventListener('click', (e) => {
             }
 
             aplicarSesionEnPantalla();
-            iniciarHeartbeat();
+                iniciarHeartbeat();
+
         }
 
         function cerrarSesion() {
