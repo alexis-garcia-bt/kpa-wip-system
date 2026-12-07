@@ -1,0 +1,3655 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <link rel="icon" type="image/png" href="logo-kpa.png?v=2">
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KPA - Control WIP v11.0</title>
+    <style>
+        :root {
+            --bg-base: #060911;          /* Fondo base grafito ultra oscuro */
+            --bg-panel: #0d1527;         /* Paneles y tarjetas azul marino industrial */
+            --bg-card: #121d33;          /* Interior de tarjetas */
+            --bg-input: #17243e;         /* Cajas de texto y selects */
+            --border-color: #1e3357;     /* Bordes sutiles metálicos */
+            --text-main: #f8fafc;        /* Texto blanco puro */
+            --text-muted: #94a3b8;       /* Gris acero institucional KPA */
+            --kpa-navy: #0a1c42;        /* Azul marino oficial del logo */
+            --kpa-blue: #1d4ed8;        /* Azul eléctrico para botones y focos */
+            --kpa-blue-hover: #2563eb;  /* Azul brillante interactivo */
+            --kpa-cyan: #38bdf8;        /* Acento cian tecnológico para contrastes */
+            --kpa-green: #10b981;       /* Verde esmeralda para entradas y stock */
+            --kpa-green-hover: #059669;
+            --danger: #ef4444;          /* Rojo para salidas y alertas */
+            --danger-hover: #dc2626;
+            --warning: #f59e0b;         /* Ámbar para piezas y precauciones */
+        }
+
+
+   
+        * { box-sizing: border-box; transition: all 0.2s ease-in-out; }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; background-color: var(--bg-base); color: var(--text-main); margin: 0; padding: 0; min-height: 100vh; display: flex; flex-direction: column; }
+        header { background: linear-gradient(135deg, #050b18, #0f172a); border-bottom: 2px solid var(--kpa-blue); padding: 22px 45px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 10px 35px rgba(0,0,0,0.9); position: sticky; top: 0; z-index: 1000; }
+        header h1 { margin: 0; font-size: 26px; font-weight: 900; letter-spacing: 2px; color: var(--text-main); }
+        header h1 span { color: var(--kpa-green); }
+        .header-meta { display: flex; align-items: center; gap: 25px; }
+        .real-time-clock { font-family: monospace; font-size: 15px; font-weight: 800; color: var(--kpa-green); background: rgba(16, 185, 129, 0.12); padding: 8px 16px; border-radius: 10px; border: 1px solid rgba(16, 185, 129, 0.4); }
+        .user-badge { background: rgba(2, 132, 199, 0.15); border: 1px solid var(--kpa-blue); padding: 8px 18px; border-radius: 30px; font-size: 13px; color: var(--text-muted); }
+        .user-badge strong { color: var(--kpa-green); }
+
+        .nav-tabs { display: flex; background: #020409; padding: 0 45px; border-bottom: 1px solid var(--border-color); gap: 12px; }
+        .tab-btn { background: transparent; border: none; color: var(--text-muted); padding: 18px 25px; font-size: 14px; font-weight: 800; cursor: pointer; border-bottom: 3px solid transparent; letter-spacing: 0.8px; }
+        .tab-btn:hover { color: var(--text-main); background: rgba(255, 255, 255, 0.02); }
+        .tab-btn.active { color: var(--kpa-green); border-bottom: 3px solid var(--kpa-green); background: rgba(16, 185, 129, 0.06); }
+
+        .main-container { max-width: 1100px; margin: 40px auto; padding: 0 25px; flex: 1; width: 100%; }
+        .card { background: var(--bg-panel); border: 1px solid var(--border-color); border-radius: 20px; padding: 40px; box-shadow: 0 20px 45px rgba(0,0,0,0.7); margin-bottom: 35px; position: relative; overflow: visible; }
+        .card::before { content: ''; position: absolute; top: 0; left: 0; width: 100%; height: 4px; background: linear-gradient(90deg, var(--kpa-blue), var(--kpa-green)); }
+
+        h2 { color: var(--kpa-blue); margin-top: 0; font-size: 21px; border-bottom: 1px solid var(--border-color); padding-bottom: 15px; display: flex; justify-content: space-between; align-items: center; font-weight: 800; }
+        .form-group { margin-bottom: 24px; position: relative; }
+        label { display: block; margin-bottom: 8px; font-weight: 700; font-size: 13px; color: var(--text-muted); letter-spacing: 0.5px; }
+        input[type="text"], input[type="password"], input[type="date"], input[type="number"], select { width: 100%; padding: 15px 18px; background: var(--bg-input); border: 1px solid var(--border-color); color: var(--text-main); border-radius: 12px; font-size: 14px; box-sizing: border-box; text-transform: uppercase; }
+        input:focus, select:focus { border-color: var(--kpa-blue); outline: none; box-shadow: 0 0 0 4px rgba(2, 132, 199, 0.3); }
+
+        .btn-primary { background-color: var(--kpa-green); color: var(--bg-base); border: none; width: 100%; padding: 18px; font-weight: 900; border-radius: 12px; font-size: 16px; cursor: pointer; text-transform: uppercase; letter-spacing: 1.5px; }
+        .btn-primary:hover { background-color: var(--kpa-green-hover); color: #fff; }
+        .btn-danger { background-color: var(--danger); color: #fff; border: none; padding: 8px 16px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 12px; }
+        .btn-admin-fast { background: linear-gradient(135deg, #f59e0b, #d97706); color: #fff; border: none; padding: 12px 20px; border-radius: 10px; font-weight: 900; cursor: pointer; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 20px; }
+
+        .sugerencias-lista { background: var(--bg-input); border: 1px solid var(--kpa-blue); border-top: none; max-height: 200px; overflow-y: auto; position: absolute; top: 100%; left: 0; width: 100%; z-index: 999; display: none; border-radius: 0 0 12px 12px; box-shadow: 0 15px 35px rgba(0,0,0,0.8); }
+        .sugerencia-item { padding: 12px 18px; cursor: pointer; font-size: 13px; color: var(--text-main); border-bottom: 1px solid rgba(255,255,255,0.05); }
+        .sugerencia-item:hover { background: var(--kpa-blue); color: #fff; }
+
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 13px; }
+        th, td { padding: 14px 16px; border-bottom: 1px solid var(--border-color); text-align: left; }
+        th { background: var(--bg-input); color: var(--kpa-green); font-weight: 800; }
+        tr:hover { background: rgba(255, 255, 255, 0.015); }
+
+        footer { 
+    background: linear-gradient(135deg, #020409, #080e1a); 
+    border-top: 2px solid var(--border-color); 
+    padding: 40px 30px; 
+    margin-top: 50px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 40px;
+}
+.footer-section { 
+    flex: 1;
+}
+.footer-section h3 { 
+    color: var(--kpa-green); 
+    font-size: 15px; 
+    margin-bottom: 12px; 
+    text-transform: uppercase; 
+    font-weight: 900; 
+}
+.footer-section p, .footer-section ul { 
+    margin: 0; 
+    padding: 0; 
+    list-style: none; 
+    line-height: 1.8; 
+    color: var(--text-muted);
+}
+        .footer-bottom { max-width: 1200px; margin: 30px auto 0 auto; padding-top: 20px; border-top: 1px solid rgba(255,255,255,0.05); text-align: center; font-size: 12px; color: rgba(255,255,255,0.4); }
+
+/* Estilos definitivos para los botones de acción WIP */
+        .action-grid { 
+            display: grid; 
+            grid-template-columns: repeat(3, 1fr); 
+            gap: 20px; 
+            margin-bottom: 30px; 
+        }
+        
+        .action-btn { 
+            background-color: #121824 !important; 
+            color: #94a3b8 !important; 
+            border: 2px solid #2a3b55 !important; 
+            padding: 20px; 
+            border-radius: 12px; 
+            font-weight: 700; 
+            cursor: pointer; 
+            opacity: 0.6; 
+            outline: none !important;
+            box-shadow: none !important;
+            transition: all 0.2s ease-in-out; 
+        }
+
+        .action-btn:hover { 
+            border-color: #1e3a8a; 
+            opacity: 0.9; 
+            outline: none !important;
+        }
+
+        .action-btn:focus, .action-btn:active {
+            outline: none !important;
+            box-shadow: none !important;
+        }
+
+        .action-btn.active { 
+            background-color: #1e3a8a !important; 
+            border-color: #cbd5e1 !important; 
+            color: #fff !important; 
+            opacity: 1 !important; 
+            outline: none !important;
+            box-shadow: 0 0 15px rgba(30, 58, 138, 0.7) !important; 
+        }
+
+
+
+
+ /* 
+   Optimizado para celular y uso con pulgares
+    */
+@media screen and (max-width: 768px) {
+        /* FIX DEFINITIVO: Quita el recorte que causa el fondo negro en celular */
+    .card { 
+        overflow: visible !important; 
+    }
+    /* 1. Reset limpio sin desbordamientos laterales */
+    html, body {
+        overflow-x: hidden !important;
+        width: 100% !important;
+        font-size: 14px !important;
+    }
+
+    /* 2. Header compacto: Logo arriba, métricas en fila limpia */
+    header {
+        padding: 12px 14px !important;
+        flex-direction: column !important;
+        gap: 10px !important;
+        position: static !important;
+    }
+    header h1 { font-size: 18px !important; }
+    
+    /* Métricas WIP / Tarimas / Racks en una sola fila compacta */
+    header div[style*="flex-wrap: wrap"] {
+        display: grid !important;
+        grid-template-columns: repeat(3, 1fr) !important;
+        gap: 6px !important;
+        width: 100% !important;
+    }
+    header div[style*="flex-wrap: wrap"] > div {
+        padding: 5px 6px !important;
+        font-size: 11px !important;
+        text-align: center !important;
+    }
+
+    /* Ocultamos reloj pesado en cel para ahorrar espacio */
+    .header-meta {
+        width: 100% !important;
+        justify-content: space-between !important;
+        gap: 8px !important;
+    }
+    .real-time-clock { display: none !important; }
+    .user-badge { width: 100% !important; text-align: center !important; font-size: 11px !important; }
+
+    /* 3. Menú de pestañas tipo App (Scroll horizontal deslizable con el dedo) */
+    .nav-tabs {
+        padding: 10px 12px !important;
+        gap: 10px !important;
+        overflow-x: auto !important;
+        white-space: nowrap !important;
+        display: flex !important;
+        flex-direction: row !important;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        background: #020409;
+    }
+    .nav-tabs::-webkit-scrollbar { display: none; }
+    
+    .tab-btn {
+        padding: 12px 22px !important;
+        font-size: 14px !important;
+        flex: 0 0 auto !important;
+        border-radius: 10px !important;
+        background: rgba(255, 255, 255, 0.05) !important;
+        border: 1px solid var(--border-color) !important;
+    }
+    .tab-btn.active {
+        background: rgba(16, 185, 129, 0.15) !important;
+        border-color: var(--kpa-green) !important;
+    }
+
+    /* 4. Botones de acción (Entrada, Salida, Reubicación) */
+    .action-grid {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 15px !important;
+        margin-bottom: 25px !important;
+    }
+    .action-btn {
+        padding: 22px !important;
+        font-size: 18px !important;
+    }
+
+  
+    /* 5. Tarjetas con márgenes amplios (adiós al padding de 40px) */
+    .main-container {
+        margin: 15px auto !important;
+        padding: 0 10px !important;
+        width: 100% !important;
+    }
+    .card {
+        padding: 18px 14px !important; /* Espacio aprovechado al 100% */
+        border-radius: 14px !important;
+        margin-bottom: 20px !important;
+    }
+    h2 {
+        font-size: 16px !important;
+        flex-direction: column !important;
+        align-items: flex-start !important;
+        gap: 10px !important;
+    }
+    h2 button {
+        width: 100% !important;
+        justify-content: center !important;
+    }
+
+    /* 5. Botonera de Acción WIP (Entrada, Salida, Reubicación en bloque grande) */
+    .action-grid {
+        grid-template-columns: 1fr !important; /* Una fila por botón: enormes y fáciles de picar */
+        gap: 10px !important;
+    }
+    .action-btn {
+        padding: 16px !important;
+        font-size: 16px !important;
+        letter-spacing: 1px !important;
+    }
+
+    /* 6. Inputs y Selects táctiles (48px de alto para dedos) */
+    input[type="text"], input[type="password"], input[type="date"], input[type="number"], select {
+        padding: 14px !important;
+        font-size: 16px !important; /* Evita que Safari/Chrome hagan zoom automático molesto */
+        border-radius: 10px !important;
+        margin-bottom: 12px !important;
+        width: 100% !important;
+    }
+/* 7 no hay, se cambio por otro modelo
+    /* 8. Barra de filtros de historial e inventario apilada ordenadamente */
+    #tab-ubicar div[style*="margin-bottom: 25px"],
+    #tab-historial div[style*="margin-bottom: 22px"] {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 10px !important;
+        align-items: stretch !important;
+    }
+    #filtroHistorial, #inputBuscarMaterial, #filtroRackInventario {
+        max-width: 100% !important;
+        width: 100% !important;
+    }
+    div:has(> #filtroFechaDesde), div:has(> #filtroFechaHasta) {
+        width: 100% !important;
+        display: flex !important;
+        justify-content: space-between !important;
+        align-items: center !important;
+    }
+
+    /* 9. Tablas con scroll horizontal suave */
+    table {
+        font-size: 12px !important;
+    }
+    th, td {
+        padding: 10px 8px !important;
+    }
+
+    /* 10. Checkbox amigable para dedo */
+    #ambosLadosCheck {
+        width: 24px !important;
+        height: 24px !important;
+    }
+
+
+        /* Filas específicas que SÍ deben apilarse en móvil */
+    #detallesRackOrigen > div,
+    #detallesRackDestino > div,
+    #contenedorProcedenciaNormal,
+    #bloqueNotaLote6 {
+        flex-direction: column !important;
+        gap: 10px !important;
+    }
+
+    /* Evita el área negra al cambiar entrada/salida/reubicación */
+    #stepOperacion .card {
+        overflow: visible !important;
+    }
+}
+
+    /* ESTILOS DEL MAPA VISUAL DE RACKS */
+        .rack-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+            gap: 16px;
+            margin-top: 20px;
+        }
+        .rack-card {
+            background: var(--bg-card);
+            border: 2px solid var(--border-color);
+            border-radius: 14px;
+            padding: 16px;
+            cursor: pointer;
+            text-align: center;
+            transition: transform 0.15s ease, border-color 0.15s ease;
+        }
+        .rack-card:hover {
+            transform: translateY(-3px);
+            border-color: var(--kpa-blue);
+        }
+        .rack-card.ocupado {
+            border-color: rgba(56, 189, 248, 0.5);
+            background: linear-gradient(145deg, #121d33, #0f244a);
+        }
+        .rack-card.vacio {
+            border-color: rgba(16, 185, 129, 0.4);
+            background: linear-gradient(145deg, #121d33, #0a241e);
+        }
+        .rack-card h3 {
+            margin: 0 0 8px 0;
+            font-size: 16px;
+            font-weight: 900;
+            letter-spacing: 1px;
+        }
+        .badge-status {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 800;
+            text-transform: uppercase;
+            margin-bottom: 8px;
+        }
+        .badge-vacio { background: rgba(16, 185, 129, 0.2); color: var(--kpa-green); border: 1px solid var(--kpa-green); }
+        .badge-ocupado { background: rgba(56, 189, 248, 0.2); color: var(--kpa-cyan); border: 1px solid var(--kpa-cyan); }
+    
+    /* ==========================================================
+           ESTILOS DEL MAPA VISUAL DE RACKS (1 AL 19)
+           ========================================================== */
+        .rack-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+            gap: 14px;
+            margin-top: 20px;
+        }
+        @media screen and (max-width: 768px) {
+            .rack-grid {
+                grid-template-columns: repeat(2, 1fr) !important; /* 2 columnas grandes en celular */
+                gap: 10px !important;
+            }
+        }
+        .rack-card {
+            background: var(--bg-card);
+            border: 2px solid var(--border-color);
+            border-radius: 14px;
+            padding: 16px;
+            cursor: pointer;
+            text-align: center;
+            transition: transform 0.15s ease, border-color 0.15s ease;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .rack-card:hover {
+            transform: translateY(-3px);
+            border-color: var(--kpa-blue);
+        }
+        .rack-card.ocupado {
+            border-color: rgba(56, 189, 248, 0.45);
+            background: linear-gradient(145deg, #121d33, #0b1e3d);
+        }
+        .rack-card.vacio {
+            border-color: rgba(16, 185, 129, 0.35);
+            background: linear-gradient(145deg, #121d33, #092019);
+        }
+        .rack-card h3 {
+            margin: 6px 0;
+            font-size: 17px;
+            font-weight: 900;
+            letter-spacing: 1px;
+            color: var(--text-main);
+        }
+        .badge-status {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 20px;
+            font-size: 10px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .badge-vacio { 
+            background: rgba(16, 185, 129, 0.15); 
+            color: var(--kpa-green); 
+            border: 1px solid var(--kpa-green); 
+        }
+        .badge-ocupado { 
+            background: rgba(56, 189, 248, 0.15); 
+            color: var(--kpa-cyan); 
+            border: 1px solid var(--kpa-cyan); 
+        }
+/* ==========================================================
+           VENTANA FLOTANTE CENTRADA (POPUP MODAL)
+           ========================================================== */
+        /* VENTANA FLOTANTE CENTRADA (CORREGIDA) */
+        .modal-rack-overlay {
+            position: fixed !important;
+            top: 0 !important;
+            left: 0 !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            background: rgba(2, 6, 23, 0.88) !important;
+            backdrop-filter: blur(8px) !important;
+            z-index: 99999 !important;
+            align-items: center !important;
+            justify-content: center !important;
+            padding: 15px !important;
+            box-sizing: border-box !important;
+            display: none; /* <-- Oculta por defecto para que la X pueda cerrarla */
+        }
+
+        .modal-rack-content {
+            background: var(--bg-panel) !important;
+            border: 2px solid var(--kpa-blue) !important;
+            border-radius: 20px !important;
+            max-width: 620px !important;
+            width: 95% !important;
+            max-height: 88vh !important;
+            overflow-y: auto !important;
+            padding: 24px !important;
+            box-shadow: 0 25px 60px rgba(0, 0, 0, 0.95) !important;
+            position: relative !important;
+            margin: auto !important;
+        }
+
+        .estante-nivel {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 12px;
+            margin-bottom: 12px;
+        }
+        .huecos-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+        @media screen and (max-width: 500px) {
+            .huecos-grid {
+                grid-template-columns: 1fr !important;
+            }
+        }
+        /* ==========================================================
+           DISEÑO DE RACKS FÍSICOS (ELEVACIÓN 4 NIVELES X 2 LADOS)
+           ========================================================== */
+        .racks-tablero-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+            gap: 14px;
+            margin-top: 15px;
+        }
+
+        @media screen and (max-width: 768px) {
+            .racks-tablero-grid {
+                grid-template-columns: repeat(3, 1fr) !important; /* 3 racks por fila en celular */
+                gap: 8px !important;
+            }
+        }
+
+        @media screen and (max-width: 480px) {
+            .racks-tablero-grid {
+                grid-template-columns: repeat(2, 1fr) !important; /* 2 racks por fila en cel chico */
+                gap: 8px !important;
+            }
+        }
+
+        .rack-modulo {
+            background: #081225;
+            border: 2px solid #1e3a5f;
+            border-radius: 10px;
+            overflow: hidden;
+            cursor: pointer;
+            transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+        }
+
+        .rack-modulo:hover {
+            transform: translateY(-3px);
+            border-color: #38bdf8;
+            box-shadow: 0 8px 20px rgba(56, 189, 248, 0.25);
+        }
+
+        .rack-modulo-header {
+            background: #0a2540;
+            color: #ffffff;
+            font-weight: 900;
+            font-size: 13px;
+            letter-spacing: 0.8px;
+            padding: 6px 4px;
+            text-align: center;
+            border-bottom: 2px solid #1e3a5f;
+        }
+
+        .rack-matriz-slots {
+            display: grid;
+            grid-template-columns: 1fr 1fr; /* 2 columnas: Izquierda y Derecha */
+            gap: 4px;
+            padding: 6px;
+            background: #040a14;
+        }
+
+        .slot-celda {
+            height: 22px;
+            border-radius: 4px;
+            transition: all 0.2s;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+        }
+
+        /* SEMÁFORO DE 3 ESTADOS */
+        .slot-verde {
+            background-color: #10b981 !important; /* 100% LIBRE */
+            box-shadow: inset 0 0 6px rgba(0,0,0,0.25);
+        }
+
+        .slot-naranja {
+            background-color: #f59e0b !important; /* TIENE MATERIAL, CABE OTRA TARIMA */
+            box-shadow: inset 0 0 6px rgba(0,0,0,0.3);
+        }
+
+                .slot-rojo {
+            background-color: #ef4444 !important; /* LLENO AL TOPE */
+            box-shadow: inset 0 0 6px rgba(0,0,0,0.35);
+            position: relative;
+            border: 1px solid #fca5a5;
+            animation: latido 2s infinite; /* Efecto visual de alerta */
+        }
+
+        /* Efecto de pulso para las alertas */
+        @keyframes latido {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+
+        
+        /* Soporte para altura dinámica en móvil */
+body { min-height: 100dvh; }
+.modal-rack-overlay { height: 100dvh !important; }
+
+/* Desactiva hover pegado en táctiles */
+@media (hover: none) and (pointer: coarse) {
+    .rack-modulo:hover {
+        transform: none !important;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.5) !important;
+        border-color: #1e3a5f !important;
+    }
+    .rack-card:hover {
+        transform: none !important;
+        border-color: var(--border-color) !important;
+    }
+}
+
+/* Fix mapa 2D en móvil */
+@media (max-width: 768px) {
+    #gridRacksContainer {
+        width: 100% !important;
+        max-width: 100% !important;
+    }
+    .rack-modulo {
+        min-width: 0 !important;
+    }
+}
+
+    </style>
+    <!-- LECTOR DE CÓDIGO DE BARRAS INDUSTRIAL -->
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+</head>
+<body>
+
+
+
+    <header>
+        <!-- 1. LOGO Y MARCA -->
+        <div style="display: flex; align-items: center; gap: 15px;">
+            <img src="logo-kpa.png?v=2" alt="KPA Logo" onerror="this.style.display='none'" style="height: 44px; width: auto; filter: drop-shadow(0 0 8px rgba(30, 58, 138, 0.5));">
+             <div>
+                <h1 style="margin: 0; font-size: 22px; font-weight: 900; letter-spacing: 1.5px; line-height: 1.1;">KPA <span style="color: #38bdf8;">// WIP</span></h1>
+                <small style="color: #94a3b8; font-size: 9px; font-weight: 700; letter-spacing: 1px; display: block; margin-top: 2px;">PACKAGING & HANDLING SOLUTIONS</small>
+            </div>
+        </div>
+
+        <!-- 2. CÁPSULAS DE MÉTRICAS (KPIS EN VIVO) -->
+        <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+            <div style="background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35); padding: 6px 14px; border-radius: 20px; font-size: 12px;">
+                 <span style="color: var(--text-muted); font-size: 11px; font-weight: 700;">WIP:</span> <strong id="kpiTotalPiezas" style="color: var(--warning);">0 pzas</strong>
+            </div>
+            <div style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35); padding: 6px 14px; border-radius: 20px; font-size: 12px;">
+                 <span style="color: var(--text-muted); font-size: 11px; font-weight: 700;">TARIMAS:</span> <strong id="kpiTotalTarimas" style="color: var(--kpa-green);">0</strong>
+            </div>
+            <div style="background: rgba(96, 165, 250, 0.12); border: 1px solid rgba(96, 165, 250, 0.35); padding: 6px 14px; border-radius: 20px; font-size: 12px;">
+                 <span style="color: var(--text-muted); font-size: 11px; font-weight: 700;">RACKS:</span> <strong id="kpiRacksOcupados" style="color: #60a5fa;">0 / 19</strong>
+            </div>
+        </div>
+
+        <!-- 3. RELOJ Y USUARIO -->
+        <div class="header-meta">
+            <div class="real-time-clock" id="relojTiempoReal">00:00:00</div>
+            <div class="user-badge">
+                Usuario Activo: <strong id="lblUsuarioActivo">No identificado</strong>
+            </div>
+        </div>
+    </header>
+
+    <div class="nav-tabs">
+        <button class="tab-btn active" onclick="cambiarPestana('operacion', this)"> Operación WIP</button>
+        <button class="tab-btn" onclick="cambiarPestana('ubicar', this)"> Inventario WIP</button>
+        <button class="tab-btn" onclick="cambiarPestana('lote6', this)">  Lote 6 </button>
+        <button class="tab-btn" onclick="cambiarPestana('piso', this)">  Piso Temporal</button>
+        <button class="tab-btn" onclick="cambiarPestana('historial', this)"> Movimientos</button>
+        <button id="btnTabPersonal" class="tab-btn" onclick="cambiarPestana('personal', this)" style="display: none;"> Personal & Accesos</button>
+        <button class="tab-btn" onclick="cambiarPestana('contacto', this)"> Contacto</button>
+    </div>
+
+    <div class="main-container">
+
+        <!-- PESTAÑA 1: OPERACIÓN WIP -->
+        <div id="tab-operacion" class="tab-content active">
+
+            <div id="stepIdentificacion" class="card">
+                <h2>1. Identificación y Contraseña Segura</h2>
+                <form id="formIdentificacion" onsubmit="continuarAlSistema(event)">
+                    <div class="form-group">
+                        <label for="tipoRol">Seleccionar Rol:</label>
+                        <select id="tipoRol" required onchange="filtrarPersonalPorRol()">
+                            <option value="">-- SELECCIONE ROL --</option>
+                            <option value="MONTACARGUISTA">MONTACARGUISTA</option>
+                            <option value="LIDER">LÍDER DE ÁREA</option>
+                            <option value="ADMIN">ADMINISTRADOR</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="selectPersonal">Nombre del Operador:</label>
+                        <select id="selectPersonal" required>
+                            <option value="">-- SELECCIONE PRIMERO UN ROL --</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="inputPassword">Contraseña / PIN de 4 dígitos:</label>
+                        <input type="password" id="inputPassword" placeholder="••••••••" required autocomplete="current-password" style="font-size: 16px; letter-spacing: 2px;">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="turnoFijo">Turno Operativo (Detectado automáticamente por reloj):</label>
+                        <select id="turnoFijo" required>
+                            <option value="1er Turno (07:00 - 15:00)">1er Turno (07:00 - 15:00)</option>
+                            <option value="2do Turno (15:00 - 23:00)">2do Turno (15:00 - 23:00)</option>
+                            <option value="3er Turno (23:00 - 07:00)">3er Turno (23:00 - 07:00)</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; background: var(--bg-card); padding: 12px 16px; border-radius: 10px; border: 1px solid var(--border-color);">
+                            <input type="checkbox" id="checkRecordarSesion" checked style="width: 20px; height: 20px; accent-color: var(--kpa-green); margin: 0;">
+                            <span style="font-size: 13px; color: var(--text-main); font-weight: bold;">Recordar mi usuario en este celular (Entrar directo)</span>
+                        </label>
+                    </div>
+
+                    <button type="submit" class="btn-primary" style="padding: 16px; font-size: 16px;">Entrar a Operación</button>
+                </form>
+            </div>
+
+            <div id="stepOperacion" class="card" style="display:none;">
+                <h2>
+                     Registro de Movimiento WIP
+                    <button type="button" onclick="cerrarSesion()" class="btn-danger">Cambiar Usuario</button>
+                </h2>
+                <button type="button" onclick="location.reload()" style="background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border-color); padding: 10px 18px; border-radius: 10px; cursor: pointer; display: flex; align-items: center; gap: 8px; margin-bottom: 20px; font-weight: 500;">
+                    ← Regresar / Cancelar
+                </button>
+                <div style="margin-bottom: 22px; font-size: 13px; color: var(--text-muted);">
+                    Operando como: <strong id="lblInfoOperador" style="color: var(--kpa-green);"></strong>
+                </div>
+
+                <div class="action-grid">
+                    <button type="button" class="action-btn" onclick="seleccionarAccion('ENTRADA', this)">ENTRADA</button>
+                    <button type="button" class="action-btn" onclick="seleccionarAccion('SALIDA', this)">SALIDA</button>
+                    <button type="button" class="action-btn" onclick="seleccionarAccion('REUBICACION', this)">REUBICACIÓN</button>
+                </div>
+
+                <form id="formMovimiento" style="display:none;" onsubmit="registrarMovimiento(event)">
+                    
+                    <!-- 1. PROYECTO -->
+                    <div class="form-group">
+                        <label for="proyectoInput">Número de Proyecto / Material:</label>
+                        <input type="text" id="proyectoInput" placeholder="EJ. 5030 O CHAROLA" oninput="buscarSugerencias(this.value)" onkeydown="evitarEnterEnvio(event)" autocomplete="off" required>
+                        <div id="sugerenciasLista" class="sugerencias-lista"></div>
+                    </div>
+
+                    <!-- 2. COMPONENTE -->
+                    <div class="form-group">
+                        <label for="selectComponente">Componente que se está moviendo:</label>
+                        <select id="selectComponente" onchange="actualizarVistaPreviaComponente()" required style="margin-bottom: 8px;">
+                            <option value="">-- SELECCIONA EL COMPONENTE --</option>
+                            <option value="REJILLA A">REJILLA A</option>
+                            <option value="REJILLA B">REJILLA B</option>
+                            <option value="REJILLA C">REJILLA C</option>
+                            <option value="REJILLA D">REJILLA D</option>
+                            <option value="REJILLA E">REJILLA E</option>
+                            <option value="REJILLA F">REJILLA F</option>
+                            <option value="CHAROLA">CHAROLA</option>
+                            <option value="MANGA">MANGA / MEDIA MANGA</option>
+                            <option value="TAPA">TAPA</option>
+                            <option value="SEPARADOR">SEPARADOR / LAYER</option>
+                            <option value="INSERTO">INSERTO</option>
+                            <option value="KIT COMPLETO">KIT COMPLETO</option>
+                            <option value="OTRO">OTRO (ESCRIBIR A MANO)</option>
+                        </select>
+                        <input type="text" id="inputComponenteOtro" placeholder="ESCRIBE EL NOMBRE DEL COMPONENTE..." style="display: none; margin-bottom: 8px;" oninput="this.value = this.value.toUpperCase(); actualizarVistaPreviaComponente();">
+                        <div id="vistaPreviaMaterial" style="display: none; background: rgba(16, 185, 129, 0.12); border: 1px solid var(--kpa-green); padding: 8px 12px; border-radius: 8px; font-size: 12px; color: var(--kpa-green); font-weight: bold;"></div>
+                    </div>
+
+                    <!-- 3. PIEZAS -->
+                    <div class="form-group">
+                        <label for="inputPiezas">Cantidad de Piezas Movidas:</label>
+                        <input type="number" id="inputPiezas" inputmode="numeric" placeholder="EJ. 150" min="1" onkeydown="evitarEnterEnvio(event)" required>
+                    </div>
+
+                    <!-- 4. FECHA PROCESO -->
+                    <div class="form-group">
+                        <label for="inputFechaProceso">Fecha de Proceso del Material (Cuándo se fabricó):</label>
+                        <input type="date" id="inputFechaProceso" onkeydown="evitarEnterEnvio(event)" required>
+                    </div>
+
+                    <!-- 5. ORIGEN -->
+                    <!-- 5. ORIGEN -->
+                    <div class="form-group" id="bloqueOrigen" style="display:none;">
+                        <label id="labelOrigenDestino">Ubicación / Procedencia de Origen:</label>
+                        
+                        <!-- SELECTOR DE PROCEDENCIA (PARA ENTRADA Y REUBICACIÓN) -->
+                        <div id="contenedorProcedenciaNormal" style="display: flex; gap: 15px; margin-bottom: 15px;">
+                            <select id="origenProcedencia" onchange="verificarProcedenciaOrigen()">
+                                <option value="PRODUCCION">PRODUCCIÓN DIRECTA</option>
+                                <option value="LOTE 6">LOTE 6</option>
+                                <option value="PISO">PISO TEMPORAL (DESDE EL SUELO)</option>
+                                <option value="TRAILER / EMBARQUES">EMBARQUES (CAMIÓN)</option>
+                                <option value="OTRO RACK WIP">OTRO RACK DE WIP (REUBICACIÓN)</option>
+                            </select>
+                        </div>
+
+                        <!-- DETALLES MANUALES DE RACK (SOLO REUBICACIÓN) -->
+                        <div id="detallesRackOrigen" style="display: none;">
+                            <div style="display: flex; gap: 15px; margin-bottom: 15px;">
+                                <select id="rackOrigen">
+                                    <option value="">RACK ORIGEN (1-19)</option>
+                                    <script> for(let i=1; i<=19; i++) document.write(`<option value="${i}">RACK ${i}</option>`); </script>
+                                </select>
+                                <select id="nivelOrigen">
+                                    <option value="">NIVEL ORIGEN</option>
+                                    <option value="1">Nivel 1 (Piso)</option>
+                                    <option value="2">Nivel 2</option>
+                                    <option value="3">Nivel 3</option>
+                                    <option value="4">Nivel 4 (Alto)</option>
+                                </select>
+                            </div>
+                            <div style="display: flex; gap: 15px; margin-bottom: 15px;">
+                                <select id="ladoOrigen">
+                                    <option value="">LADO</option>
+                                    <option value="IZQUIERDO">IZQUIERDO</option>
+                                    <option value="DERECHO">DERECHO</option>
+                                    <option value="AMBOS">AMBOS LADOS (MANGA)</option>
+
+                                </select>
+                                <select id="apiladoOrigen">
+                                    <option value="">POSICIÓN APILADO (1-10)</option>
+                                    <script> for(let i=1; i<=10; i++) document.write(`<option value="${i}">POS ${i}</option>`); </script>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- SELECTOR INTELIGENTE DE SALIDA (SOLO PARA SALIDA) -->
+                        <div id="contenedorTarimasSalida" style="display: none; margin-bottom: 15px;">
+                            <label style="color: var(--kpa-cyan); font-weight: 800; display: block; margin-bottom: 8px;">
+                                Selecciona de qué ubicación retirarás el material:
+                            </label>
+                            <select id="selectTarimaSalida" onchange="seleccionarTarimaSalida(this.value)" style="border: 2px solid var(--kpa-blue); background: var(--bg-card); font-size: 13px; font-weight: bold; padding: 14px;">
+                                <option value="">-- ESCRIBE PRIMERO EL NÚMERO DE PROYECTO ARRIBA --</option>
+                            </select>
+                            <div id="avisoTarimaSalida" style="margin-top: 8px; font-size: 12px; font-weight: bold;"></div>
+                        </div>
+                    </div>
+
+
+
+
+
+
+                    <!-- 6. DESTINO -->
+                    <div class="form-group" id="bloqueDestino" style="display:none;">
+                        <div id="destinoRackContainer">
+                            <!-- BOTÓN Y TARJETA IA -->
+                            <div style="margin-bottom: 18px;">
+                                <button type="button" onclick="sugerirUbicacionIA()" style="background: linear-gradient(135deg, #1d4ed8, #7c3aed); color: #fff; border: 1px solid #a855f7; padding: 14px 18px; border-radius: 12px; font-weight: 800; font-size: 14px; width: 100%; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px; box-shadow: 0 4px 15px rgba(124, 58, 237, 0.35); text-transform: uppercase; letter-spacing: 0.5px;">
+                                     Sugerir Mejor Ubicación con IA
+                                </button>
+                                <div id="cajaSugerenciaIA" style="display: none; margin-top: 12px; background: rgba(124, 58, 237, 0.12); border: 1px solid rgba(168, 85, 247, 0.4); padding: 14px 16px; border-radius: 12px; font-size: 13px; line-height: 1.6;">
+                                    <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
+                                        <span style="background: #7c3aed; color: #fff; font-size: 10px; padding: 2px 8px; border-radius: 10px; font-weight: bold;">KPA AI SLOTTING</span>
+                                        <strong id="aiTituloSugerencia" style="color: var(--kpa-cyan); font-size: 14px;"></strong>
+                                    </div>
+                                    <div id="aiExplicacion" style="color: var(--text-main);"></div>
+                                </div>
+                            </div>
+
+                            <!-- SELECTOR DESTINO SIEMPRE VISIBLE -->
+                            <div class="form-group" style="margin-bottom: 15px;">
+                                <label for="rackDestino" style="display: block; font-weight: bold; margin-bottom: 8px;">Ubicación de Destino / Almacenamiento:</label>
+                                <select id="rackDestino" onchange="verificarDestinoLote6()"  style="width: 100%; padding: 12px; font-size: 14px; border-radius: 10px;">
+                                    <option value="">-- SELECCIONE DESTINO --</option>
+                                    <option value="LOTE 6" style="color: #38bdf8; font-weight: bold;"> LOTE 6 (ALMACÉN EN PISO)</option>
+                                    <option value="PISO" style="color: #f59e0b; font-weight: bold;"> PISO TEMPORAL (PASILLO / OVERFLOW)</option>
+                                    <optgroup label="RACKS WIP (1 AL 19)">
+                                        <script> for(let i=1; i<=19; i++) document.write(`<option value="${i}">RACK ${i}</option>`); </script>
+                                    </optgroup>
+                                </select>
+                            </div>
+
+                            <!-- REFERENCIA EN SUELO -->
+                            <div id="bloqueNotaLote6" style="display: none; margin-bottom: 15px;">
+                                <label id="labelNotaLote6" for="inputNotaLote6" style="color: var(--kpa-cyan); font-weight: bold; margin-bottom: 6px; display: block;">Referencia en Suelo (Opcional):</label>
+                                <input type="text" id="inputNotaLote6" placeholder="EJ. FRENTE AL RACK 4, JUNTO AL PORTÓN" oninput="this.value = this.value.toUpperCase()">
+                            </div>
+
+                            <!-- DETALLES RACKS -->
+                            <div id="detallesRackDestino" style="display: none; margin-bottom: 15px;">
+                                <div style="display: flex; gap: 15px; margin-bottom: 15px;">
+                                    <select id="nivelDestino">
+                                        <option value="">NIVEL DESTINO (1-4)</option>
+                                        <option value="1">Nivel 1 (Piso)</option>
+                                        <option value="2">Nivel 2</option>
+                                        <option value="3">Nivel 3</option>
+                                        <option value="4">Nivel 4 (Alto)</option>
+                                    </select>
+                                </div>
+                                <div style="display: flex; gap: 15px; margin-bottom: 15px;">
+                                    <select id="ladoDestino">
+                                        <option value="">LADO</option>
+                                        <option value="IZQUIERDO">IZQUIERDO</option>
+                                        <option value="DERECHO">DERECHO</option>
+                                    </select>
+                                    <select id="apiladoDestino">
+                                        <option value="">POSICIÓN APILADO (1-10)</option>
+                                        <script> for(let i=1; i<=10; i++) document.write(`<option value="${i}">POS ${i}</option>`); </script>
+                                    </select>
+                                </div>
+                                <div class="form-group" id="bloqueMangaCheck" style="margin-bottom: 15px;">
+                                    <label style="display: flex; align-items: center; gap: 12px; cursor: pointer; background: var(--bg-input); padding: 14px 18px; border-radius: 12px; border: 1px solid var(--border-color);">
+                                        <input type="checkbox" id="ambosLadosCheck" style="width: 20px; height: 20px; accent-color: var(--kpa-blue);">
+                                        <span>Ocupar ambos lados (Manga)</span>
+                                    </label>
+                                </div>
+                                <div class="form-group" id="bloqueEstadoLlenado">
+                                    <label for="selectCapacidadLado">Disponibilidad física de este Lado:</label>
+                                    <select id="selectCapacidadLado">
+                                        <option value="ESPACIO"> TIENE ESPACIO (Aún cabe otra tarima en este lado)</option>
+                                        <option value="LLENO"> LLENO AL TOPE (Ya no cabe nada más en este lado)</option>
+                                    </select>
+                                </div>
+                            </div> <!-- Cierra detallesRackDestino -->
+
+                        </div> <!-- Cierra destinoRackContainer -->
+
+                        <!-- CONTENEDOR SALIDA -->
+                        <div id="destinoSalidaContainer" style="display: none;">
+                            <label for="destinoSalidaSelect">¿A dónde va el material?:</label>
+                            <select id="destinoSalidaSelect">
+                                <option value="PRODUCCIÓN">PRODUCCIÓN</option>
+                                <option value="EMBARQUES / TRÁILER">EMBARQUES / TRÁILER / CAMIÓN</option>
+                                <option value="BASURA / SCRAP">BASURA</option>
+                            </select>
+                        </div>
+
+                    </div> <!-- Cierra bloqueDestino -->
+
+                    <button type="submit" class="btn-primary" style="margin-top: 15px;">Guardar Movimiento</button>
+                    <div id="mensajeEstado" style="margin-top: 12px; font-weight: bold; text-align: center;"></div>
+                </form>
+            </div> <!-- Cierra stepOperacion -->
+
+        </div> <!-- Cierra tab-operacion -->
+
+
+        <!-- PESTAÑA 2: UBICAR MATERIAL & MAPA VISUAL -->
+        <div id="tab-ubicar" class="tab-content">
+            <div class="card">
+                <h2>
+                    <span>Buscador & Mapa de Racks WIP</span>
+                    <button type="button" onclick="exportarInventarioExcel()" style="background: #059669; color: #fff; border: none; padding: 10px 18px; border-radius: 10px; font-weight: 800; font-size: 12px; cursor: pointer; display: flex; align-items: center; gap: 8px; text-transform: uppercase; letter-spacing: 0.5px;">
+                         Descargar Excel
+                    </button>
+                </h2>
+                <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 20px;">
+                    Consulta el inventario en tabla o explora visualmente la ocupación de los 19 racks en planta.
+                </p>
+
+                <!-- SELECTOR DE VISTAS (TABLA VS MAPA) -->
+                <div style="display: flex; gap: 12px; margin-bottom: 22px;">
+                    <button type="button" id="btnVerTabla" onclick="cambiarVistaInventario('tabla')" style="flex: 1; padding: 12px; border-radius: 10px; font-weight: 800; font-size: 13px; cursor: pointer; background: var(--kpa-blue); color: #fff; border: 1px solid var(--kpa-blue);">
+                         Ver Lista de Inventario
+                    </button>
+                    <button type="button" id="btnVerMapa" onclick="cambiarVistaInventario('mapa')" style="flex: 1; padding: 12px; border-radius: 10px; font-weight: 800; font-size: 13px; cursor: pointer; background: var(--bg-card); color: var(--text-muted); border: 1px solid var(--border-color);">
+                         Ver Mapa de Racks (1-19)
+                    </button>
+                </div>
+
+                <!-- 1. VISTA: MAPA VISUAL DE RACKS -->
+                <div id="vistaMapaRacks" style="display: none; margin-bottom: 25px;">
+                    
+                    <!-- LEYENDA DEL SEMÁFORO DE 3 COLORES -->
+                    <div style="background: var(--bg-card); border: 1px solid var(--border-color); padding: 10px 14px; border-radius: 12px; margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                        <span style="font-size: 12px; color: var(--text-muted); font-weight: bold;">
+                             Toca cualquier Rack para ver información de piezas y proyectos:
+                        </span>
+                        <div style="display: flex; gap: 12px; font-size: 11px; font-weight: 800;">
+                            <span style="display: flex; align-items: center; gap: 5px; color: #10b981;">
+                                <span style="width: 12px; height: 12px; background: #10b981; border-radius: 3px; display: inline-block;"></span> Libre (0)
+                            </span>
+                            <span style="display: flex; align-items: center; gap: 5px; color: #f59e0b;">
+                                <span style="width: 12px; height: 12px; background: #f59e0b; border-radius: 3px; display: inline-block;"></span> Con espacio (Cabe otra)
+                            </span>
+                            <span style="display: flex; align-items: center; gap: 5px; color: #ef4444;">
+                                <span style="width: 12px; height: 12px; background: #ef4444; border-radius: 3px; display: inline-block;"></span> Lleno al tope
+                            </span>
+                        </div>
+                    </div>
+
+                    <div id="gridRacksContainer" class="racks-tablero-grid">
+                        <!-- Cuadrícula 4x2 generada dinámicamente -->
+                    </div>
+                </div>
+
+                <!-- 2. VISTA: TABLA DE INVENTARIO -->
+                <div id="vistaTablaInventario">
+                    <div style="display: flex; gap: 15px; margin-bottom: 25px; align-items: center; flex-wrap: wrap;">
+                        <input type="text" id="inputBuscarMaterial" placeholder="ESCRIBA EL PROYECTO O MATERIAL (EJ. EXP0001)..." oninput="aplicarFiltrosInventario()" style="flex: 2; min-width: 200px; padding: 12px 16px;">
+                        <select id="filtroRackInventario" onchange="aplicarFiltrosInventario()" style="flex: 1; min-width: 160px; padding: 12px 16px;">
+                            <option value="">TODOS LOS RACKS (1-19)</option>
+                            <script>
+                                for(let i=1; i<=19; i++) {
+                                    document.write(`<option value="RACK ${i}">RACK ${i}</option>`);
+                                }
+                            </script>
+                        </select>
+                        <button type="button" onclick="cargarInventarioCompleto()" class="btn-primary" style="flex: 0 0 120px; padding: 12px 16px;">Actualizar</button>
+                    </div>
+
+                    <div style="overflow-x: auto;">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Proyecto / Material</th>
+                                    <th>Piezas Actuales</th>
+                                    <th>Ubicación y Detalles en Rack</th>
+                                    <th>Personal</th>
+                                    <th>Fechas (Movimiento / Proceso)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tablaUbicacionBody">
+                                <tr><td colspan="5" style="text-align: center; color: var(--text-muted);">Cargando inventario WIP...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- PESTAÑA NUEVA: ALMACÉN LOTE 6 (EN PISO) -->
+        <!-- PESTAÑA: ALMACÉN LOTE 6 (INVENTARIO Y MOVIMIENTOS) -->
+        <div id="tab-lote6" class="tab-content">
+            <div class="card">
+                <h2>
+                    <span> Almacén - Lote 6 </span>
+                    <button type="button" onclick="cargarLote6()" class="btn-primary" style="flex: 0 0 130px; padding: 10px 16px; font-size: 12px; margin: 0;">
+                        ↻ Actualizar
+                    </button>
+                </h2>
+                <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 20px;">
+                    Control de material en Lote 6.
+                </p>
+
+                <!-- BOTONES SELECTORES DE VISTA EN LOTE 6 -->
+                <div style="display: flex; gap: 10px; margin-bottom: 22px;">
+                    <button type="button" id="btnVistaLote6Stock" onclick="cambiarVistaLote6('stock')" style="flex: 1; padding: 12px; border-radius: 10px; font-weight: bold; cursor: pointer; background: var(--kpa-blue); color: #fff; border: 1px solid var(--kpa-blue);">
+                         Material Inventario
+                    </button>
+                    <button type="button" id="btnVistaLote6Historial" onclick="cambiarVistaLote6('historial')" style="flex: 1; padding: 12px; border-radius: 10px; font-weight: bold; cursor: pointer; background: var(--bg-card); color: var(--text-muted); border: 1px solid var(--border-color);">
+                         Movimientos de Lote 6
+                    </button>
+                </div>
+
+                <!-- 1. VISTA: INVENTARIO EN PISO -->
+                <div id="contenedorLote6Stock">
+                    <!-- CÁPSULAS DE MÉTRICAS -->
+                    <div style="display: flex; gap: 12px; margin-bottom: 22px; flex-wrap: wrap;">
+                        <div style="background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.4); padding: 10px 18px; border-radius: 12px; flex: 1; min-width: 140px; text-align: center;">
+                            <span style="font-size: 11px; color: var(--text-muted); font-weight: bold; display: block;">PIEZAS EN LOTE 6</span>
+                            <strong id="kpiPiezasLote6" style="font-size: 18px; color: var(--warning);">0 pzas</strong>
+                        </div>
+                        <div style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.4); padding: 10px 18px; border-radius: 12px; flex: 1; min-width: 140px; text-align: center;">
+                            <span style="font-size: 11px; color: var(--text-muted); font-weight: bold; display: block;">TARIMAS EN PISO</span>
+                            <strong id="kpiTarimasLote6" style="font-size: 18px; color: var(--kpa-green);">0</strong>
+                        </div>
+                    </div>
+
+                    <div style="margin-bottom: 20px;">
+                        <input type="text" id="filtroLote6" placeholder="BUSCAR MATERIAL EN PISO O REFERENCIA..." oninput="aplicarFiltrosLote6()" style="padding: 12px 16px;">
+                    </div>
+
+                    <div style="overflow-x: auto;">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Proyecto / Material</th>
+                                    <th>Piezas</th>
+                                    <th>Referencia / Nota en Piso</th>
+                                    <th>Personal</th>
+                                    <th>Fechas (Registro / Proceso)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tablaLote6Body">
+                                <tr><td colspan="5" style="text-align: center; color: var(--text-muted);">Consultando Lote 6...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 2. VISTA: HISTORIAL DE MOVIMIENTOS DE LOTE 6 -->
+                <div id="contenedorLote6Historial" style="display: none;">
+                    <div style="margin-bottom: 20px;">
+                        <input type="text" id="filtroHistorialLote6" placeholder="BUSCAR MOVIMIENTO EN LOTE 6 POR PROYECTO U OPERADOR..." oninput="aplicarFiltrosHistorialLote6()" style="padding: 12px 16px;">
+                    </div>
+
+                    <div style="overflow-x: auto;">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Proyecto</th>
+                                    <th>Movimiento</th>
+                                    <th>Piezas</th>
+                                    <th>Personal</th>
+                                    <th>Detalles / Trayecto</th>
+                                    <th>Fecha</th>
+                                    <th>Acción</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tablaHistorialLote6Body">
+                                <tr><td colspan="8" style="text-align: center; color: var(--text-muted);">Cargando movimientos de Lote 6...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- PESTAÑA: PISO TEMPORAL (MATERIAL EN SUELO / OVERFLOW) -->
+        <div id="tab-piso" class="tab-content">
+            <div class="card">
+                <h2>
+                    <span> Control de Piso Temporal</span>
+                    <button type="button" onclick="cargarPiso()" class="btn-primary" style="flex: 0 0 130px; padding: 10px 16px; font-size: 12px; margin: 0;">
+                        ↻ Actualizar
+                    </button>
+                </h2>
+                <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 20px;">
+                    Control temporal de tarimas en suelo por saturación de racks.
+                </p>
+
+                <!-- BOTONES DE VISTA: INVENTARIO EN PISO VS HISTORIAL DE PISO -->
+                <div style="display: flex; gap: 10px; margin-bottom: 22px;">
+                    <button type="button" id="btnVistaPisoStock" onclick="cambiarVistaPiso('stock')" style="flex: 1; padding: 12px; border-radius: 10px; font-weight: bold; cursor: pointer; background: var(--kpa-blue); color: #fff; border: 1px solid var(--kpa-blue);">
+                         Material en Piso 
+                    </button>
+                    <button type="button" id="btnVistaPisoHistorial" onclick="cambiarVistaPiso('historial')" style="flex: 1; padding: 12px; border-radius: 10px; font-weight: bold; cursor: pointer; background: var(--bg-card); color: var(--text-muted); border: 1px solid var(--border-color);">
+                         Movimientos de Piso
+                    </button>
+                </div>
+
+                <!-- 1. VISTA: MATERIAL ACTUAL EN PISO -->
+                <div id="contenedorPisoStock">
+                    <div style="display: flex; gap: 12px; margin-bottom: 22px; flex-wrap: wrap;">
+                        <div style="background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.4); padding: 10px 18px; border-radius: 12px; flex: 1; min-width: 140px; text-align: center;">
+                            <span style="font-size: 11px; color: var(--text-muted); font-weight: bold; display: block;">PIEZAS EN PISO</span>
+                            <strong id="kpiPiezasPiso" style="font-size: 18px; color: var(--warning);">0 pzas</strong>
+                        </div>
+                        <div style="background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.4); padding: 10px 18px; border-radius: 12px; flex: 1; min-width: 140px; text-align: center;">
+                            <span style="font-size: 11px; color: var(--text-muted); font-weight: bold; display: block;">TARIMAS EN SUELO</span>
+                            <strong id="kpiTarimasPiso" style="font-size: 18px; color: var(--danger);">0</strong>
+                        </div>
+                    </div>
+
+                    <div style="margin-bottom: 20px;">
+                        <input type="text" id="filtroPiso" placeholder="BUSCAR MATERIAL EN PISO O REFERENCIA..." oninput="aplicarFiltrosPiso()" style="padding: 12px 16px;">
+                    </div>
+
+                    <div style="overflow-x: auto;">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Proyecto / Componente</th>
+                                    <th>Piezas</th>
+                                    <th>Referencia en Piso (Pasillo/Zona)</th>
+                                    <th>Operador</th>
+                                    <th>Fechas (Registro / Proceso)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tablaPisoBody">
+                                <tr><td colspan="5" style="text-align: center; color: var(--text-muted);">Consultando material en suelo...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 2. VISTA: HISTORIAL DE PISO -->
+                <div id="contenedorPisoHistorial" style="display: none;">
+                    <div style="margin-bottom: 20px;">
+                        <input type="text" id="filtroHistorialPiso" placeholder="BUSCAR MOVIMIENTO DE PISO POR PROYECTO U OPERADOR..." oninput="aplicarFiltrosHistorialPiso()" style="padding: 12px 16px;">
+                    </div>
+
+                    <div style="overflow-x: auto;">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Proyecto</th>
+                                    <th>Movimiento</th>
+                                    <th>Piezas</th>
+                                    <th>Personal</th>
+                                    <th>Detalles / Trayecto</th>
+                                    <th>Fecha</th>
+                                    <th>Acción</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tablaHistorialPisoBody">
+                                <tr><td colspan="8" style="text-align: center; color: var(--text-muted);">Cargando historial de piso...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+    
+
+        <!-- PESTAÑA 3: MOVIMIENTOS -->
+        <div id="tab-historial" class="tab-content">
+            <div class="card">
+                <h2>
+                    <span>Registro General de Movimientos WIP</span>
+                    <button type="button" onclick="exportarHistorialExcel()" style="background: #059669; color: #fff; border: none; padding: 10px 18px; border-radius: 10px; font-weight: 800; font-size: 12px; cursor: pointer; display: flex; align-items: center; gap: 8px; text-transform: uppercase; letter-spacing: 0.5px;">
+                         Descargar Excel
+                    </button>
+                </h2>
+                <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 25px;">Historial cronológico de movimientos.</p>
+
+                
+                <!-- BARRA DE FILTROS: BUSCADOR Y RANGO DE FECHAS -->
+                        <div style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 25px;">
+                            
+                            <!-- Fila 1: Buscador libre y amplio -->
+                            <input type="text" id="filtroHistorial" placeholder="BUSCAR POR PROYECTO O OPERADOR..." oninput="aplicarFiltrosHistorial()" style="width: 100%; padding: 14px 18px; margin: 0;">
+
+                            <!-- Fila 2: Fechas separadas y botones bien distribuidos -->
+                            <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center;">
+                                
+                                <!-- Fecha Desde -->
+                                <div style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 200px; background: var(--bg-card); padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
+                                    <span style="font-size: 11px; color: var(--kpa-green); font-weight: 800; white-space: nowrap;">DESDE:</span>
+                                    <input type="date" id="filtroFechaDesde" onchange="aplicarFiltrosHistorial()" style="border: none; padding: 6px; background: transparent; width: 100%; margin: 0;">
+                                </div>
+
+                                <!-- Fecha Hasta -->
+                                <div style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 200px; background: var(--bg-card); padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
+                                    <span style="font-size: 11px; color: var(--kpa-green); font-weight: 800; white-space: nowrap;">HASTA:</span>
+                                    <input type="date" id="filtroFechaHasta" onchange="aplicarFiltrosHistorial()" style="border: none; padding: 6px; background: transparent; width: 100%; margin: 0;">
+                                </div>
+
+                                <!-- Botón Limpiar -->
+                                <button type="button" onclick="limpiarFiltrosHistorial()" style="background: var(--bg-card); color: var(--text-muted); border: 1px solid var(--border-color); padding: 13px 20px; border-radius: 10px; cursor: pointer; font-weight: 800; font-size: 12px;">
+                                    Limpiar
+                                </button>
+
+                                <!-- Botón Actualizar -->
+                                <button type="button" onclick="cargarHistorial()" class="btn-primary" style="flex: 0 0 130px; padding: 13px 20px; font-size: 12px; margin: 0;">
+                                     Actualizar
+                                </button>
+
+                            </div>
+                        </div>
+
+                <div style="overflow-x: auto;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Proyecto</th>
+                                <th>Movimiento</th>
+                                <th>Piezas</th>
+                                <th>Personal</th>
+                                <th>Ubicación y Detalles</th>
+                                <th>Fecha Exacta</th>
+                                <th>Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tablaHistorialBody">
+                            <tr><td colspan="8" style="text-align: center;">Cargando movimientos...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        
+<!-- PESTAÑA 4: GESTIÓN DE PERSONAL -->
+        <div id="tab-personal" class="tab-content">
+            <div id="contenidoPersonalAdmin" class="card">
+                <h2>
+                    <span>Gestión de Personal & Accesos</span>
+                    <span style="font-size: 11px; color: var(--kpa-green); background: rgba(16, 185, 129, 0.15); padding: 4px 10px; border-radius: 20px;">Panel de Administrador</span>
+                </h2>
+                <form onsubmit="agregarPersonal(event)" style="margin-bottom: 25px; border-bottom: 1px solid var(--border-color); padding-bottom: 20px;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 15px; margin-bottom: 15px;">
+                
+                <!-- COLUMNA 1: ROL -->
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label for="nuevoRolPersonal">Rol Operativo:</label>
+                    <select id="nuevoRolPersonal" required>
+                        <option value="MONTACARGUISTA">MONTACARGUISTA</option>
+                        <option value="LIDER">LÍDER DE ÁREA</option>
+                        <option value="ADMIN">ADMINISTRADOR</option>
+                    </select>
+                </div>
+
+                <!-- COLUMNA 2: NOMBRE COMPLETO -->
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label for="inputNuevoNombre">P nombre y P apellido:</label>
+                    <input type="text" id="inputNuevoNombre" placeholder="EJ. JUAN PÉREZ" required oninput="this.value = this.value.toUpperCase()">
+                </div>
+
+                <!-- COLUMNA 3: PIN -->
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label for="inputNuevoPin">PIN de Acceso (Obligatorio):</label>
+                    <input type="text" id="inputNuevoPin" placeholder="EJ. 1234" required maxlength="15" oninput="this.value = this.value.toUpperCase()">
+                </div>
+
+            </div>
+
+            <!-- BOTÓN DE REGISTRO COMPACTO Y ERGONÓMICO -->
+            <button type="submit" class="btn-primary" style="padding: 14px 20px; font-size: 14px; letter-spacing: 1px; font-weight: 800;">
+                + Registrar Operador en Base de Datos
+            </button>
+            <div id="statusPersonal" style="margin-top: 12px; font-weight: bold; text-align: center;"></div>
+        </form>
+
+                <!-- BUSCADOR RÁPIDO DE OPERADORES -->
+                <div style="margin-bottom: 15px;">
+                    <input type="text" id="filtroTablaPersonal" placeholder="BUSCAR OPERADOR POR NOMBRE O ROL..." oninput="filtrarOperadoresAdmin()" style="padding: 10px 14px; font-size: 13px;">
+                </div>
+
+                <div style="overflow-x: auto;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Rol</th>
+                                <th>Nombre Completo</th>
+                                <th>Clave / PIN de Acceso</th>
+                                <th>Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tablaPersonalBody">
+                            <tr><td colspan="5" style="text-align: center;">Cargando personal...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+       
+       <!-- PESTAÑA 5: CONTACTO Y SOPORTE INDUSTRIAL -->
+        <div id="tab-contacto" class="tab-content">
+            <div class="card">
+                <h2>
+                    <span>Soporte Operativo </span>
+                    <span style="font-size: 11px; color: var(--kpa-green); background: rgba(16, 185, 129, 0.15); padding: 5px 12px; border-radius: 20px; border: 1px solid var(--kpa-green);">
+                        ● Planta Poligono de Buenavista
+                    </span>
+                </h2>
+                <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 25px;">
+                    Línea directa para dudas de planeación de material (MPS) y soporte técnico del sistema WIP.
+                </p>
+
+                <!-- GRID DE CONTACTOS (ALEXIS Y LIZ) -->
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 25px;">
+                    
+                    <!-- 1. LIZETH FRANCO ( MPS) -->
+                    <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; justify-content: space-between;">
+                        <div>
+                            <span style="color: var(--warning); font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px;">
+                                Planeación de Materiales
+                            </span>
+                            <h3 style="color: var(--text-main); font-size: 17px; margin: 6px 0 4px 0; font-weight: 800;">
+                                Lizeth Franco
+                            </h3>
+                            <div style="color: var(--kpa-cyan); font-size: 13px; font-weight: bold; margin-bottom: 8px;">
+                                Planeador MPS
+                            </div>
+                            <p style="color: var(--text-muted); font-size: 12px; margin: 0 0 15px 0; line-height: 1.5;">
+                                Contactar para dudas sobre números de proyecto, qué material urge mover o prioridades de producción.
+                            </p>
+                        </div>
+                        <a href="https://wa.me/522462161119?text=Hola%20Lizeth,%20tengo%20una%20duda%20de%20planeación/material%20en%20WIP" target="_blank" style="background: #25d366; color: #fff; text-decoration: none; padding: 13px; border-radius: 10px; font-weight: 800; font-size: 13px; text-align: center; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 15px rgba(37, 211, 102, 0.25);">
+                             Enviar WhatsApp a Lizeth
+                        </a>
+                    </div>
+
+                    <!-- 2. ALEXIS GARCIA (SISTEMAS / WIP) -->
+                    <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; justify-content: space-between;">
+                        <div>
+                            <span style="color: var(--kpa-cyan); font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px;">
+                                SOPORTE
+                            </span>
+                            <h3 style="color: var(--text-main); font-size: 17px; margin: 6px 0 4px 0; font-weight: 800;">
+                                Alexis Michael Garcia H.
+                            </h3>
+                            <div style="color: var(--kpa-green); font-size: 13px; font-weight: bold; margin-bottom: 8px;">
+                                Administrador del Sistema
+                            </div>
+                            <p style="color: var(--text-muted); font-size: 12px; margin: 0 0 15px 0; line-height: 1.5;">
+                                Contactar si el sistema no carga, olvidaste tu contraseña o te equivocaste en la cantidad de piezas al guardar.
+                            </p>
+                        </div>
+                        <a href="https://wa.me/524427770928?text=Hola%20Alexis,%20necesito%20soporte%20en%20el%20sistema%20KPA%20WIP" target="_blank" style="background: #25d366; color: #fff; text-decoration: none; padding: 13px; border-radius: 10px; font-weight: 800; font-size: 13px; text-align: center; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 15px rgba(37, 211, 102, 0.25);">
+                             Enviar WhatsApp a Alexis
+                        </a>
+                    </div>
+
+                </div>
+
+                <!-- ESTADO EN VIVO DEL SISTEMA -->
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 25px;">
+                    <div style="background: var(--bg-input); padding: 12px; border-radius: 10px; border: 1px solid var(--border-color); text-align: center;">
+                        <div style="font-size: 11px; color: var(--text-muted); font-weight: bold;">BASE DE DATOS</div>
+                        <div style="color: var(--kpa-green); font-size: 12px; font-weight: 800; margin-top: 3px;">● Clever Cloud</div>
+                    </div>
+                    <div style="background: var(--bg-input); padding: 12px; border-radius: 10px; border: 1px solid var(--border-color); text-align: center;">
+                        <div style="font-size: 11px; color: var(--text-muted); font-weight: bold;">SERVIDOR WEB</div>
+                        <div style="color: var(--kpa-green); font-size: 12px; font-weight: 800; margin-top: 3px;">● Render Cloud</div>
+                    </div>
+                    <div style="background: var(--bg-input); padding: 12px; border-radius: 10px; border: 1px solid var(--border-color); text-align: center;">
+                        <div style="font-size: 11px; color: var(--text-muted); font-weight: bold;">VERSIÓN </div>
+                        <div style="color: var(--warning); font-size: 12px; font-weight: 800; margin-top: 3px;"> v11.0 KPA WIP</div>
+                    </div>
+                </div>
+
+                <!-- GUÍA RÁPIDA DE INCIDENCIAS -->
+                <h3 style="color: var(--kpa-cyan); font-size: 13px; margin: 0 0 10px 0; text-transform: uppercase; letter-spacing: 0.5px;">
+                     ¿A quién acudir según tu problema?
+                </h3>
+                <div style="background: var(--bg-input); border-radius: 12px; border: 1px solid var(--border-color); padding: 15px; font-size: 12px; line-height: 1.7; color: var(--text-muted);">
+                    <div style="margin-bottom: 8px;">
+                        <strong style="color: var(--text-main);">• Proyecto no aparece:</strong> Escribe a <strong>Lizeth Franco</strong> para validar si el proyecto existe.
+                    </div>
+                    <div style="margin-bottom: 8px;">
+                        <strong style="color: var(--text-main);">• Error al guardar o piezas mal capturadas:</strong> Escribe a <strong>Alexis Garcia</strong> para corregir el registro.
+                    </div>
+                    <div>
+                        <strong style="color: var(--text-main);">• Tarima sin etiqueta física legible:</strong> Avísale a tu Líder de Turno para reetiquetar antes de ingresarla al sistema.
+                    </div>
+                </div>
+
+            </div>
+        </div>
+        </footer>
+
+
+        <!-- VENTANA DE RADIOGRAFÍA DE RACK (NIVELES Y LADOS) -->
+    <div id="modalDetalleRack" class="modal-rack-overlay" style="display: none;" onclick="cerrarModalRack(event)">
+        <div class="modal-rack-content" onclick="event.stopPropagation()">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 15px;">
+                <div>
+                    <h2 id="modalRackTitulo" style="margin: 0; font-size: 20px; color: var(--kpa-cyan); border: none; padding: 0;">
+                        RACK - RADIOGRAFÍA
+                    </h2>
+                    <span id="modalRackSubtitulo" style="font-size: 12px; color: var(--text-muted);">Control por Nivel y Lado</span>
+                </div>
+                <button type="button" onclick="cerrarModalRack()" style="background: var(--danger); color: #fff; border: none; width: 36px; height: 36px; border-radius: 50%; font-size: 18px; font-weight: bold; cursor: pointer;">✕</button>
+            </div>
+
+            <!-- CONTENEDOR DINÁMICO DE NIVELES Y LADOS -->
+            <div id="modalRackNivelesContenedor"></div>
+
+            <div style="margin-top: 20px; display: flex; gap: 10px;">
+                <button type="button" id="btnFiltrarTablaDesdeModal" style="flex: 1; background: var(--kpa-blue); color: #fff; border: none; padding: 12px; border-radius: 10px; font-weight: bold; cursor: pointer;">
+                     Ver este Rack en la Tabla
+                </button>
+                <button type="button" onclick="cerrarModalRack()" style="flex: 1; background: var(--bg-card); color: var(--text-muted); border: 1px solid var(--border-color); padding: 12px; border-radius: 10px; font-weight: bold; cursor: pointer;">
+                    Cerrar
+                </button>
+            </div>
+        </div>
+    </div>
+    <script>
+         const API_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+            ? 'https://kpa-wip-system.onrender.com' 
+            : ''; 
+
+        setInterval(() => {
+            document.getElementById('relojTiempoReal').textContent = new Date().toLocaleTimeString();
+        }, 1000);
+
+        let listaPersonalGlobal = [];
+        let usuarioActual = { rol: '', nombre: '', turno: '' };
+        let tipoMovimientoSeleccionado = '';
+        let listaInventarioGlobal = [];
+        let listaHistorialGlobal = [];
+
+        window.onload = async () => { 
+            await cargarPersonalBD(); 
+            await cargarInventarioCompleto();
+            if(usuarioActual && usuarioActual.nombre) {
+        iniciarHeartbeat();
+    }
+        };
+
+        async function cargarPersonalBD() {
+            try {
+                const res = await fetch(`${API_URL}/api/personal`);
+                if (res.ok) {
+                    listaPersonalGlobal = await res.json();
+                    renderizarTablaPersonal();
+                    filtrarPersonalPorRol();
+                }
+            } catch (e) {
+                console.error("Error cargando personal:", e);
+            }
+        }
+
+        let _hbTimer = null, _onlineTimer = null;
+
+function iniciarHeartbeat() {
+    detenerHeartbeat();
+    const ping = () => {
+        if (!usuarioActual.nombre) return;
+        fetch(`${API_URL}/api/personal/heartbeat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ nombre: usuarioActual.nombre })
+        }).catch(() => {});
+    };
+    ping();
+    _hbTimer = setInterval(ping, 45000);
+    cargarPersonalEnLinea();
+    _onlineTimer = setInterval(cargarPersonalEnLinea, 60000);
+}
+
+function detenerHeartbeat() {
+    if (_hbTimer) { clearInterval(_hbTimer); _hbTimer = null; }
+    if (_onlineTimer) { clearInterval(_onlineTimer); _onlineTimer = null; }
+}
+
+async function cargarPersonalEnLinea() {
+    try {
+        const res = await fetch(`${API_URL}/api/personal/online`);
+        if (!res.ok) return;
+        const online = await res.json();
+        const setOnline = new Set((online || []).map(p => (p.nombre || '').toUpperCase()));
+
+        document.querySelectorAll('#tablaPersonalBody tr[data-nombre]').forEach(tr => {
+            const nom = tr.getAttribute('data-nombre');
+            const dot = tr.querySelector('.dot-online');
+            if (dot) {
+                const activo = setOnline.has(nom);
+                dot.style.background = activo ? 'var(--kpa-green)' : 'var(--text-muted)';
+                dot.style.boxShadow = activo ? '0 0 8px var(--kpa-green)' : 'none';
+            }
+        });
+
+        const kpi = document.getElementById('kpiPersonalOnline');
+        if (kpi) kpi.textContent = `${online.length} en línea`;
+    } catch (e) {}
+}
+                    function verificarProcedenciaOrigen() {
+            const procedencia = document.getElementById('origenProcedencia').value;
+            const detallesRack = document.getElementById('detallesRackOrigen');
+            
+            // Si elige Rack WIP, muestra los selectores de Nivel y Lado
+            if (procedencia === 'OTRO RACK WIP') {
+                detallesRack.style.display = 'block';
+            } else {
+                // Si elige PISO, LOTE 6 o PRODUCCION, los oculta
+                detallesRack.style.display = 'none';
+            }
+        }
+
+        function cambiarVistaInventario(vista) {
+    const elTabla   = document.getElementById('vistaTablaInventario');
+    const elMapa    = document.getElementById('vistaMapaRacks');
+    const btnTabla  = document.getElementById('btnVerTabla');
+    const btnMapa   = document.getElementById('btnVerMapa');
+    const cardUbicar = document.querySelector('#tab-ubicar .card');
+
+    if (vista === 'mapa') {
+        elTabla.style.display = 'none';
+        elMapa.style.display  = 'block';
+        btnMapa.style.background  = 'var(--kpa-blue)';
+        btnMapa.style.color       = '#fff';
+        btnTabla.style.background = 'var(--bg-card)';
+        btnTabla.style.color      = 'var(--text-muted)';
+        renderizarMapaRacks();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+        elTabla.style.display = 'block';
+        elMapa.style.display  = 'none';
+        btnTabla.style.background = 'var(--kpa-blue)';
+        btnTabla.style.color      = '#fff';
+        btnMapa.style.background  = 'var(--bg-card)';
+        btnMapa.style.color       = 'var(--text-muted)';
+                setTimeout(() => {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }, 50);
+    }
+}
+
+       function renderizarMapaRacks() {
+            const grid = document.getElementById('gridRacksContainer');
+            if (!grid) return;
+            grid.innerHTML = '';
+
+            for (let i = 1; i <= 19; i++) {
+                // Filtra materiales que pertenecen a este rack exacto
+                const materialesEnRack = (listaInventarioGlobal || []).filter(item => {
+                    let r = '';
+                    if (item.rack && item.rack !== 'N/A') {
+                        r = String(item.rack).replace(/RACK/gi, '').replace(/R/gi, '').trim();
+                    } else if (item.ubicacion_destino) {
+                        const m = item.ubicacion_destino.match(/RACK\s*R?([0-9]+)/i);
+                        if (m) r = m[1].trim();
+                    }
+                    return r === String(i);
+                });
+
+                // Construimos los 8 slots (Nivel 4 Arriba a Nivel 1 Piso, Lado Izquierdo y Derecho)
+                let htmlSlots = '';
+                const niveles = [4, 3, 2, 1]; // De arriba hacia abajo (elevación física real)
+
+                niveles.forEach(nivel => {
+                    ['IZQUIERDO', 'DERECHO'].forEach(lado => {
+                        // Busca si hay tarima en este nivel y lado
+                        const itemsEnSlot = materialesEnRack.filter(m => {
+                            const txt = (m.ubicacion_destino || '').toUpperCase();
+                            const ladoPuro = (m.lado || '').toUpperCase();
+                            const nivelPuro = m.nivel ? String(m.nivel).replace(/\D/g, '') : '';
+                            const matchNivel = new RegExp(`Nivel:?\\s*N?${nivel}\\b`, 'i').test(txt) || nivelPuro === String(nivel);
+
+                            if (!matchNivel) return false;
+
+                            if (lado === 'IZQUIERDO') {
+                                return txt.includes('IZQUIERDO') || txt.includes('IZQ') || txt.includes('MANGA') || txt.includes('AMBOS') ||
+                                       ladoPuro.includes('IZQUIERDO') || ladoPuro.includes('AMBOS');
+                            } else {
+                                return txt.includes('DERECHO') || txt.includes('DER') || txt.includes('MANGA') || txt.includes('AMBOS') ||
+                                       ladoPuro.includes('DERECHO') || ladoPuro.includes('AMBOS');
+                            }
+                        });
+
+                        // Determina el color según el semáforo de 3 estados
+                        let claseColor = 'slot-verde'; // Por defecto: LIBRE
+                        if (itemsEnSlot.length > 0) {
+                            const estaLlenoAlTope = itemsEnSlot.some(it => {
+                                const txt = (it.ubicacion_destino || '').toUpperCase();
+                                return txt.includes('LLENO') || txt.includes('MANGA') || txt.includes('AMBOS');
+                            });
+
+                            if (estaLlenoAlTope || itemsEnSlot.length >= 2) {
+                                claseColor = 'slot-rojo'; // LLENO AL TOPE
+                            } else {
+                                claseColor = 'slot-naranja'; // TIENE MATERIAL, CABE OTRA
+                            }
+                        }
+
+                       const simbolo = claseColor === 'slot-rojo' ? 'Lleno' : '';
+                        htmlSlots += `<div class="slot-celda ${claseColor}" title="Nivel ${nivel} - Lado ${lado}" style="display: flex; align-items: center; justify-content: center; font-size: 10px; color: white;">${simbolo}</div>`;
+                    });
+                });
+
+                // Formato de 2 dígitos: "Rack 01", "Rack 02", etc.
+                const numeroFormateado = String(i).padStart(2, '0');
+
+                grid.innerHTML += `
+                    <div class="rack-modulo" onclick="abrirRadiografiaRack(${i})" title="Toca para ver detalles de Rack ${numeroFormateado}">
+                        <div class="rack-modulo-header">Rack ${numeroFormateado}</div>
+                        <div class="rack-matriz-slots">
+                            ${htmlSlots}
+                        </div>
+                    </div>
+                `;
+            }
+        }
+
+
+        function filtrarDesdeRack(numeroRack) {
+    cambiarVistaInventario('tabla');
+    const selectRack = document.getElementById('filtroRackInventario');
+    if (selectRack) {
+        selectRack.value = `RACK ${numeroRack}`;
+        aplicarFiltrosInventario();
+    }
+        setTimeout(() => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }, 50);
+}
+
+       async function cargarInventarioCompleto() {
+            const tbody = document.getElementById('tablaUbicacionBody');
+            if (!tbody) return;
+            
+            tbody.innerHTML = `<tr><td colspan="5" style="text-align: center;">Cargando inventario WIP...</td></tr>`;
+            
+            try {
+                const res = await fetch(`${API_URL}/api/materiales`);
+                if (res.ok) {
+                    listaInventarioGlobal = await res.json();
+                    actualizarKPIs(listaInventarioGlobal); // <-- Actualiza las 3 tarjetas
+                    aplicarFiltrosInventario();
+                } else {
+                    tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--danger);">Error al consultar el servidor.</td></tr>`;
+                }
+            } catch (e) {
+                console.error("EXCEPCIÓN en cargarInventarioCompleto:", e);
+                tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--danger);">Error de conexión con la base de datos.</td></tr>`;
+            }
+        }
+
+        // Calcula las 3 métricas en tiempo real
+        function actualizarKPIs(lista) {
+            if (!lista) return;
+
+            // Filtra solo el material que está en los Racks 1 al 19 (ignora Lote 6 y Piso)
+            const soloRacksWIP = lista.filter(item => {
+                const r = String(item.rack || '').toUpperCase();
+                const ubi = String(item.ubicacion_destino || '').toUpperCase();
+                return r !== 'LOTE 6' && r !== 'PISO' && !ubi.includes('LOTE 6') && !ubi.includes('PISO');
+            });
+
+            const totalPiezas = soloRacksWIP.reduce((acc, item) => acc + (parseInt(item.piezas, 10) || 0), 0);
+            const totalTarimas = soloRacksWIP.length;
+            const racksUnicos = new Set();
+            
+            soloRacksWIP.forEach(item => {
+                let r = (item.rack && item.rack !== 'N/A') ? item.rack : '';
+                if (!r && item.ubicacion_destino) {
+                    const m = item.ubicacion_destino.match(/RACK\s*([0-9A-Z]+)/i);
+                    if (m) r = `RACK ${m[1]}`;
+                }
+                if (r && !r.includes('SIN')) racksUnicos.add(r.toUpperCase().trim());
+            });
+
+            const elPiezas = document.getElementById('kpiTotalPiezas');
+            const elTarimas = document.getElementById('kpiTotalTarimas');
+            const elRacks = document.getElementById('kpiRacksOcupados');
+
+            if (elPiezas) elPiezas.textContent = `${totalPiezas.toLocaleString('es-MX')} pzas`;
+            if (elTarimas) elTarimas.textContent = totalTarimas;
+            if (elRacks) elRacks.textContent = `${racksUnicos.size} / 19`;
+        }
+        if (document.getElementById('vistaMapaRacks') && document.getElementById('vistaMapaRacks').style.display !== 'none') {
+    renderizarMapaRacks();
+}
+       function aplicarFiltrosInventario() {
+    const tbody = document.getElementById('tablaUbicacionBody');
+    if (!tbody) return;
+
+    const texto = (document.getElementById('inputBuscarMaterial').value || '').trim().toUpperCase();
+    const rackSeleccionado = (document.getElementById('filtroRackInventario').value || '').trim().toUpperCase();
+
+    if (!listaInventarioGlobal || listaInventarioGlobal.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">No hay materiales en inventario WIP.</td></tr>`;
+        return;
+    }
+
+    const numRackFiltro = rackSeleccionado
+        .replace(/^RACK\s*/i, '')
+        .replace(/^R\s*/i, '')
+        .trim();
+
+    const matchTextoRack = texto.match(/^RACK\s*R?(\d+)$/i);
+    const rackDesdeTexto = matchTextoRack ? matchTextoRack[1] : '';
+
+    const filtrados = listaInventarioGlobal.filter(item => {
+        const esFueraDeRacks = String(item.rack || '').toUpperCase() === 'LOTE 6' ||
+                               String(item.rack || '').toUpperCase() === 'PISO' ||
+                               String(item.ubicacion_destino || '').toUpperCase().includes('LOTE 6') ||
+                               String(item.ubicacion_destino || '').toUpperCase().includes('PISO');
+        if (esFueraDeRacks) return false;
+
+        const proyecto = (item.proyecto || '').toUpperCase();
+        const operador = (item.personal || item.nombre_operador || '').toUpperCase();
+
+        let numRackItem = '';
+        if (item.rack && item.rack !== 'N/A') {
+            numRackItem = String(item.rack).toUpperCase()
+                .replace(/^RACK\s*/i, '')
+                .replace(/^R\s*/i, '')
+                .trim();
+        } else if (item.ubicacion_destino) {
+            const m = item.ubicacion_destino.match(/RACK\s*R?(\d+)/i);
+            if (m) numRackItem = m[1];
+        }
+
+        const rackObjetivo = numRackFiltro || rackDesdeTexto;
+        const coincideRack = !rackObjetivo || numRackItem === rackObjetivo;
+
+        const esPatronRack = !!rackDesdeTexto;
+        const coincideTexto = esPatronRack || !texto ||
+                              proyecto.includes(texto) ||
+                              operador.includes(texto);
+
+        return coincideTexto && coincideRack;
+    });
+
+    if (filtrados.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">No se encontraron materiales en este Rack.</td></tr>`;
+        return;
+    }
+
+    tbody.innerHTML = '';
+    filtrados.forEach(item => {
+        let ubicacionLimpia = (item.ubicacion_destino || 'N/A')
+            .replace(/RACK\s+R/gi, 'RACK ')
+            .replace(/Nivel:\s*N/gi, 'Nivel ')
+            .replace(/Pos:\s*/gi, 'Posición ');
+
+        let fProceso = item.fecha_proceso ? String(item.fecha_proceso).split('T')[0] : 'No asignada';
+        let fRegistro = 'Reciente';
+        if (item.fecha_hora && item.fecha_hora !== 'Reciente') {
+            const d = new Date(item.fecha_hora);
+            fRegistro = !isNaN(d.getTime()) ? d.toLocaleDateString('es-MX') : String(item.fecha_hora).split('T')[0];
+        }
+
+        tbody.innerHTML += `
+            <tr>
+                <td><strong style="font-size: 14px; letter-spacing: 0.5px;">${(item.proyecto || 'GENERAL').toUpperCase()}</strong></td>
+                <td><strong style="color:var(--warning); font-size: 15px;">${item.piezas || 0} pzas</strong></td>
+                <td><span style="color: #60a5fa; font-weight: bold;">${ubicacionLimpia}</span></td>
+                <td>${item.personal || item.nombre_operador || 'Operador KPA'}</td>
+                <td>
+                    <div style="margin-bottom: 4px;"><strong>Fecha Registro:</strong> ${fRegistro}</div>
+                    <small style="color: var(--kpa-green); font-weight: bold; font-size: 12px;">Fecha Proceso: ${fProceso}</small>
+                </td>
+            </tr>
+        `;
+    });
+}
+
+        
+        // ====================================================================
+        // EXPORTAR INVENTARIO WIP 
+        // ====================================================================
+        async function exportarInventarioExcel() {
+            if (!listaInventarioGlobal || listaInventarioGlobal.length === 0) {
+                try {
+                    const res = await fetch(`${API_URL}/api/materiales`);
+                    if (res.ok) listaInventarioGlobal = await res.json();
+                } catch(e) {}
+            }
+
+            const listaExportar = (listaInventarioGlobal || []).filter(item => {
+                const r = String(item.rack || '').toUpperCase();
+                const ubi = String(item.ubicacion_destino || '').toUpperCase();
+                return r !== 'LOTE 6' && !ubi.includes('LOTE 6');
+            });
+
+            if (listaExportar.length === 0) {
+                alert("No hay materiales en el inventario WIP para exportar.");
+                return;
+            }
+
+            const hoy = new Date().toISOString().split('T')[0];
+            let filasHTML = '';
+
+            listaExportar.forEach(item => {
+                let ubicacionLimpia = (item.ubicacion_destino || 'N/A')
+                    .replace(/RACK\s+R/gi, 'RACK ')
+                    .replace(/Nivel:\s*N/gi, 'Nivel ')
+                    .replace(/Pos:\s*/gi, 'Posición ');
+
+                let fProceso = item.fecha_proceso ? String(item.fecha_proceso).split('T')[0] : 'N/A';
+                let fRegistro = item.fecha_hora ? String(item.fecha_hora).split('T')[0] : 'Reciente';
+
+                filasHTML += `
+                    <tr>
+                        <td style="text-align: center; color: #000000; font-weight: normal;">${(item.proyecto || 'GENERAL').toUpperCase()}</td>
+                        <td style="text-align: center; color: #000000; font-weight: normal;">${item.piezas || 0}</td>
+                        <td style="text-align: center; color: #000000; font-weight: normal;">${ubicacionLimpia}</td>
+                        <td style="text-align: center; color: #000000; font-weight: normal;">${item.personal || item.nombre_operador || 'Operador KPA'}</td>
+                        <td style="text-align: center; color: #000000; font-weight: normal;">${fProceso}</td>
+                        <td style="text-align: center; color: #000000; font-weight: normal;">${fRegistro}</td>
+                    </tr>
+                `;
+            });
+
+            const contenidoExcel = `
+                <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+                <head>
+                    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+                    <!--[if gte mso 9]>
+                    <xml>
+                    <x:ExcelWorkbook>
+                        <x:ExcelWorksheets>
+                            <x:ExcelWorksheet>
+                                <x:Name>Inventario_WIP</x:Name>
+                                <x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions>
+                            </x:ExcelWorksheet>
+                        </x:ExcelWorksheets>
+                    </x:ExcelWorkbook>
+                    </xml>
+                    <![endif]-->
+                    <style>
+                        table { border-collapse: collapse; width: 100%; font-family: Calibri, Arial, sans-serif; }
+                        th { background-color: #ffffff; color: #000000; font-weight: normal; text-align: center; padding: 10px 16px; border: 1px solid #000000; font-size: 11pt; }
+                        td { background-color: #ffffff; color: #000000; font-weight: normal; text-align: center; border: 1px solid #000000; padding: 8px 14px; font-size: 10pt; vertical-align: middle; mso-number-format: "\\@"; }
+                    </style>
+                </head>
+                <body>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>PROYECTO / MATERIAL</th>
+                                <th>PIEZAS DISPONIBLES</th>
+                                <th>UBICACIÓN EN RACK</th>
+                                <th>OPERADOR</th>
+                                <th>FECHA DE PROCESO</th>
+                                <th>FECHA DE REGISTRO</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${filasHTML}
+                        </tbody>
+                    </table>
+                </body>
+                </html>
+            `;
+
+            descargarArchivoExcel(contenidoExcel, `Inventario_WIP_KPA_${hoy}.xls`);
+        }
+
+        // ====================================================================
+        // EXPORTAR HISTORIAL MOVIMIENTOS (LIMPIO, NEGRO, SIN NEGRITAS, CENTRADO)
+        // ====================================================================
+        async function exportarHistorialExcel() {
+            if (!listaHistorialGlobal || listaHistorialGlobal.length === 0) {
+                try {
+                    const res = await fetch(`${API_URL}/api/historial`);
+                    if (res.ok) listaHistorialGlobal = await res.json();
+                } catch(e) {}
+            }
+
+            if (!listaHistorialGlobal || listaHistorialGlobal.length === 0) {
+                alert("No hay movimientos registrados en la base de datos para exportar.");
+                return;
+            }
+
+            const hoy = new Date().toISOString().split('T')[0];
+            const textoFiltro = (document.getElementById('filtroHistorial')?.value || '').trim().toUpperCase();
+            const fDesde = document.getElementById('filtroFechaDesde')?.value;
+            const fHasta = document.getElementById('filtroFechaHasta')?.value;
+
+            const datosFiltrados = listaHistorialGlobal.filter(item => {
+                const proy = (item.tipo_proyecto || item.proyecto || '').toUpperCase();
+                const op = (item.nombre_operador || item.personal || '').toUpperCase();
+                const tipo = (item.tipo_movimiento || '').toUpperCase();
+                const ubi = (item.ubicacion_destino || item.ubicacion_origen || '').toUpperCase();
+
+                const coincideTexto = !textoFiltro || proy.includes(textoFiltro) || op.includes(textoFiltro) || tipo.includes(textoFiltro) || ubi.includes(textoFiltro);
+
+                let fechaItem = '';
+                if (item.fecha_hora) {
+                    const d = new Date(item.fecha_hora);
+                    fechaItem = !isNaN(d.getTime()) ? d.toISOString().split('T')[0] : String(item.fecha_hora).split('T')[0];
+                }
+
+                const coincideDesde = !fDesde || (fechaItem && fechaItem >= fDesde);
+                const coincideHasta = !fHasta || (fechaItem && fechaItem <= fHasta);
+
+                return coincideTexto && coincideDesde && coincideHasta;
+            });
+
+            if (datosFiltrados.length === 0) {
+                alert("No se encontraron movimientos con los filtros aplicados.");
+                return;
+            }
+
+            let filasHTML = '';
+
+            datosFiltrados.forEach(item => {
+                let ubicacionLimpia = (item.ubicacion_destino || item.ubicacion_origen || 'N/A')
+                    .replace(/RACK\s+R/gi, 'RACK ')
+                    .replace(/Nivel:\s*N/gi, 'Nivel ')
+                    .replace(/Pos:\s*/gi, 'Posición ');
+
+                let fProc = item.fecha_proceso ? String(item.fecha_proceso).split('T')[0] : 'N/A';
+                let fReg = 'Reciente';
+                if (item.fecha_hora) {
+                    const d = new Date(item.fecha_hora);
+                    fReg = !isNaN(d.getTime()) 
+                        ? d.toLocaleString('es-MX', { timeZone: 'America/Mexico_City' }) 
+                        : String(item.fecha_hora);
+                }
+
+                filasHTML += `
+                    <tr>
+                        <td style="text-align: center; color: #000000; font-weight: normal;">#${item.id || item.id_movimiento || 'KPA'}</td>
+                        <td style="text-align: center; color: #000000; font-weight: normal;">${(item.tipo_proyecto || item.proyecto || 'EXP').toUpperCase()}</td>
+                        <td style="text-align: center; color: #000000; font-weight: normal;">${item.tipo_movimiento || 'ENTRADA'}</td>
+                        <td style="text-align: center; color: #000000; font-weight: normal;">${item.piezas || 0}</td>
+                        <td style="text-align: center; color: #000000; font-weight: normal;">${item.nombre_operador || item.personal || 'Operador KPA'}</td>
+                        <td style="text-align: center; color: #000000; font-weight: normal;">${ubicacionLimpia}</td>
+                        <td style="text-align: center; color: #000000; font-weight: normal;">${fProc}</td>
+                        <td style="text-align: center; color: #000000; font-weight: normal;">${fReg}</td>
+                    </tr>
+                `;
+            });
+
+            const contenidoExcel = `
+                <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+                <head>
+                    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+                    <!--[if gte mso 9]>
+                    <xml>
+                    <x:ExcelWorkbook>
+                        <x:ExcelWorksheets>
+                            <x:ExcelWorksheet>
+                                <x:Name>Historial_Movimientos</x:Name>
+                                <x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions>
+                            </x:ExcelWorksheet>
+                        </x:ExcelWorksheets>
+                    </x:ExcelWorkbook>
+                    </xml>
+                    <![endif]-->
+                    <style>
+                        table { border-collapse: collapse; width: 100%; font-family: Calibri, Arial, sans-serif; }
+                        th { background-color: #ffffff; color: #000000; font-weight: normal; text-align: center; padding: 10px 16px; border: 1px solid #000000; font-size: 11pt; }
+                        td { background-color: #ffffff; color: #000000; font-weight: normal; text-align: center; border: 1px solid #000000; padding: 8px 14px; font-size: 10pt; vertical-align: middle; mso-number-format: "\\@"; }
+                    </style>
+                </head>
+                <body>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>FOLIO ID</th>
+                                <th>PROYECTO / MATERIAL</th>
+                                <th>TIPO MOVIMIENTO</th>
+                                <th>PIEZAS</th>
+                                <th>OPERADOR</th>
+                                <th>UBICACIÓN Y TRAYECTO</th>
+                                <th>FECHA DE PROCESO</th>
+                                <th>FECHA Y HORA REGISTRO</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${filasHTML}
+                        </tbody>
+                    </table>
+                </body>
+                </html>
+            `;
+
+            descargarArchivoExcel(contenidoExcel, `Historial_Movimientos_KPA_${hoy}.xls`);
+        }
+
+        // Función de descarga del navegador
+        function descargarArchivoExcel(htmlString, nombreArchivo) {
+            const blob = new Blob([htmlString], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = nombreArchivo;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            }, 300);
+        }
+        
+        
+        function cambiarPestana(pestana, elemento) {
+    document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+    
+    const tabTarget = document.getElementById(`tab-${pestana}`);
+    if (tabTarget) tabTarget.classList.add('active');
+    if (elemento) elemento.classList.add('active');
+    
+    if (pestana === 'historial') cargarHistorial();
+    if (pestana === 'personal') cargarPersonalBD();
+    if (pestana === 'ubicar') cargarInventarioCompleto();
+    if (pestana === 'lote6') cargarLote6();
+    if (pestana === 'piso') cargarPiso();
+
+    window.scrollTo(0, 0);
+
+    
+}
+      
+        function filtrarPersonalPorRol() {
+            const rol = document.getElementById('tipoRol').value;
+            const selectPersonal = document.getElementById('selectPersonal');
+            selectPersonal.innerHTML = '<option value="">-- SELECCIONE NOMBRE --</option>';
+            const filtrados = listaPersonalGlobal.filter(p => p.rol === rol);
+            filtrados.forEach(p => {
+                selectPersonal.innerHTML += `<option value="${p.nombre}">${p.nombre}</option>`;
+            });
+        }
+
+       function accesoRapidoAdmin() {
+            usuarioActual = { rol: 'ADMIN', nombre: 'ALEXIS GARCIA', turno: '1er Turno (07:00 - 15:00)' };
+            document.getElementById('lblUsuarioActivo').textContent = `${usuarioActual.nombre} (ADMIN)`;
+            document.getElementById('lblInfoOperador').textContent = `${usuarioActual.nombre} [ADMIN] - ${usuarioActual.turno}`;
+            document.getElementById('stepIdentificacion').style.display = 'none';
+            document.getElementById('stepOperacion').style.display = 'block';
+
+            // MOSTRAR PESTAÑA PERSONAL SOLO PARA ADMIN
+            document.getElementById('btnTabPersonal').style.display = 'block';
+            document.getElementById('contenidoPersonalAdmin').style.display = 'block';
+            document.getElementById('mensajeAccesoDenegado').style.display = 'none';
+
+             iniciarHeartbeat();
+        }
+
+        function evitarEnterEnvio(event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                const inputs = Array.from(document.querySelectorAll('#formMovimiento input, #formMovimiento select'));
+                const index = inputs.indexOf(event.target);
+                if (index > -1 && inputs[index + 1]) {
+                    inputs[index + 1].focus();
+                }
+            }
+        }
+
+        
+
+        
+
+       function seleccionarAccion(tipo, elemento) {
+    tipoMovimientoSeleccionado = tipo;
+
+    document.querySelectorAll('.action-btn').forEach(btn => btn.classList.remove('active'));
+    if (elemento) elemento.classList.add('active');
+
+    document.getElementById('formMovimiento').style.display = 'block';
+    const selectRack = document.getElementById('rackDestino');
+    if (selectRack) {
+        selectRack.value = '';
+        verificarDestinoLote6();
+    }
+    const campoFecha = document.getElementById('inputFechaProceso');
+    if (campoFecha && !campoFecha.value) {
+        campoFecha.value = new Date().toISOString().split('T')[0];
+    }
+
+    const bloqueOrigen = document.getElementById('bloqueOrigen');
+    const bloqueDestino = document.getElementById('bloqueDestino');
+    const labelOrigen = document.getElementById('labelOrigenDestino');
+    const selectProcedencia = document.getElementById('origenProcedencia');
+    const detallesRackOrigen = document.getElementById('detallesRackOrigen');
+    const destinoRackContainer = document.getElementById('destinoRackContainer');
+    const destinoSalidaContainer = document.getElementById('destinoSalidaContainer');
+
+    if (tipo === 'ENTRADA') {
+        bloqueOrigen.style.display = 'block';
+        bloqueDestino.style.display = 'block';
+        destinoRackContainer.style.display = 'block';
+        destinoSalidaContainer.style.display = 'none';
+        document.getElementById('contenedorTarimasSalida').style.display = 'none';
+        document.getElementById('contenedorProcedenciaNormal').style.display = 'flex';
+        if (labelOrigen) labelOrigen.innerText = "Ubicación / Procedencia de Origen (De dónde entra):";
+        if (selectProcedencia) { selectProcedencia.value = "PRODUCCION"; selectProcedencia.disabled = false; }
+        if (detallesRackOrigen) detallesRackOrigen.style.display = 'none';
+
+    } else if (tipo === 'SALIDA') {
+        bloqueOrigen.style.display = 'block';
+        bloqueDestino.style.display = 'block';
+        destinoRackContainer.style.display = 'none';
+        destinoSalidaContainer.style.display = 'block';
+        document.getElementById('contenedorTarimasSalida').style.display = 'block';
+        document.getElementById('contenedorProcedenciaNormal').style.display = 'none';
+        if (detallesRackOrigen) detallesRackOrigen.style.display = 'none';
+        if (selectProcedencia && selectProcedencia.parentElement) selectProcedencia.parentElement.style.display = 'none';
+        if (labelOrigen) labelOrigen.innerText = "Ubicación en Inventario:";
+        if (typeof actualizarTarimasDisponiblesSalida === 'function') actualizarTarimasDisponiblesSalida();
+
+    } else if (tipo === 'REUBICACION') {
+        bloqueOrigen.style.display = 'block';
+        bloqueDestino.style.display = 'block';
+        destinoRackContainer.style.display = 'block';
+        destinoSalidaContainer.style.display = 'none';
+        const contTarimas = document.getElementById('contenedorTarimasSalida');
+        if (contTarimas) contTarimas.style.display = 'none';
+        if (labelOrigen) labelOrigen.innerText = "Rack de Origen (De dónde se mueve):";
+        if (selectProcedencia) { selectProcedencia.value = "OTRO RACK WIP"; selectProcedencia.disabled = true; }
+        if (detallesRackOrigen) detallesRackOrigen.style.display = 'block';
+    }
+
+    
+    
+}
+        async function buscarSugerencias(query) {
+    const contenedor = document.getElementById('sugerenciasLista');
+    const texto = (query || '').trim().toUpperCase();
+    
+    if (!contenedor || texto.length < 1) { 
+        if (contenedor) contenedor.style.display = 'none'; 
+        return; 
+    }
+
+    try {
+        const res = await fetch(`${API_URL}/api/sugerencias?q=${encodeURIComponent(texto)}`);
+        if (res.ok) { 
+            const sugerencias = await res.json();
+            mostrarListaSugerencias(sugerencias); 
+            return; 
+        }
+    } catch (err) {
+        console.error("Error al obtener sugerencias:", err);
+    }
+    contenedor.style.display = 'none';
+}
+
+function mostrarListaSugerencias(items) {
+    const contenedor = document.getElementById('sugerenciasLista');
+    contenedor.innerHTML = '';
+    
+    if (!items || items.length === 0) { 
+        contenedor.style.display = 'none'; 
+        return; 
+    }
+
+    items.forEach(item => {
+        const div = document.createElement('div');
+        div.className = 'sugerencia-item';
+        div.style.padding = '10px 14px';
+        div.style.cursor = 'pointer';
+        div.innerHTML = `
+            <strong style="color: var(--kpa-green);">${item.id_proyecto}</strong> 
+            <span style="color: var(--text-muted); font-size: 12px; margin-left: 8px;">— ${item.nombre_producto || 'Material WIP'}</span>
+        `;
+        div.onclick = () => { 
+            document.getElementById('proyectoInput').value = item.id_proyecto; 
+            contenedor.style.display = 'none'; 
+        };
+        contenedor.appendChild(div);
+    });
+    
+    contenedor.style.display = 'block';
+}
+
+// Cierra la lista si da clic afuera
+document.addEventListener('click', (e) => {
+    const contenedor = document.getElementById('sugerenciasLista');
+    const input = document.getElementById('proyectoInput');
+    if (contenedor && e.target !== input && !contenedor.contains(e.target)) {
+        contenedor.style.display = 'none';
+    }
+});
+
+       
+            async function registrarMovimiento(e) {
+            e.preventDefault();
+            
+            // --- 1. PROYECTO Y COMPONENTE ---
+            const proyBase = document.getElementById('proyectoInput').value.trim().toUpperCase();
+            const compSel = document.getElementById('selectComponente')?.value || '';
+            const compOtro = (document.getElementById('inputComponenteOtro')?.value || '').trim().toUpperCase();
+            const componenteElegido = compSel === 'OTRO' ? compOtro : compSel;
+            const proyecto = componenteElegido ? `${proyBase}-${componenteElegido}` : proyBase;
+
+            const piezas = document.getElementById('inputPiezas').value;
+            const fechaProceso = document.getElementById('inputFechaProceso').value;
+            const ambosLados = document.getElementById('ambosLadosCheck')?.checked;
+            const estadoLlenado = document.getElementById('selectCapacidadLado') ? document.getElementById('selectCapacidadLado').value : 'ESPACIO';
+            let etiquetaLlenado = (ambosLados || estadoLlenado === 'LLENO') ? ' [LLENO AL TOPE]' : ' [CON ESPACIO]';
+            
+            const ladoFinal = ambosLados 
+                ? 'AMBOS (IZQ Y DER - MANGA LARGA) [LLENO AL TOPE]' 
+                : `${document.getElementById('ladoDestino')?.value || 'IZQUIERDO'}${etiquetaLlenado}`;
+
+            // --- 2. DETECCIÓN DE DESTINO ---
+            const selectDestinoVal = document.getElementById('rackDestino')?.value || '';
+            const esLote6 = selectDestinoVal === 'LOTE 6';
+            const esPiso = selectDestinoVal === 'PISO';
+            const esSinRacks = esLote6 || esPiso;
+            const notaEspecial = document.getElementById('inputNotaLote6')?.value.trim() || (esPiso ? 'PISO SUELO' : 'LOTE 6');
+            
+            // --- 3. DETECCIÓN DE PROCEDENCIA / ORIGEN ---
+            const procedenciaRaw = document.getElementById('origenProcedencia')?.value || 'PRODUCCION';
+            const vieneDeLote6 = procedenciaRaw.includes('LOTE 6');
+            const vieneDePiso = procedenciaRaw.includes('PISO');
+            const vieneDeSuelo = vieneDeLote6 || vieneDePiso;
+
+            // --- 4. CANDADO DE SEGURIDAD EN SALIDAS ---
+            if (tipoMovimientoSeleccionado === 'SALIDA') {
+                const cantSalida = parseInt(piezas, 10);
+                const proyBuscado = proyecto.trim().toUpperCase();
+                let rackOrigenSel = '';
+
+                if (vieneDePiso) rackOrigenSel = 'PISO';
+                else if (vieneDeLote6) rackOrigenSel = 'LOTE 6';
+                else rackOrigenSel = (document.getElementById('rackOrigen')?.value || '').toUpperCase().replace('R', '').trim();
+
+                const loteEncontrado = listaInventarioGlobal.find(item => {
+                    const coincideProy = (item.proyecto || '').toUpperCase().trim() === proyBuscado;
+                    const rackItem = (item.rack || '').toUpperCase().replace('RACK', '').replace('R', '').trim();
+                    const origenLimpio = String(rackOrigenSel).toUpperCase().replace('RACK', '').replace('R', '').trim();
+                    return coincideProy && (!origenLimpio || rackItem === origenLimpio);
+                });
+
+                if (!loteEncontrado) {
+                    alert(`STOCK NO ENCONTRADO:\n\nNo hay registro de inventario activo para "${proyBuscado}" en el origen "${rackOrigenSel}".\n\nVerifica que el proyecto esté escrito exactamente igual.`);
+                    return;
+                }
+
+                if (cantSalida > loteEncontrado.piezas) {
+                    alert(` STOCK INSUFICIENTE:\n\nSolo hay ${loteEncontrado.piezas} piezas disponibles.\nNo es posible retirar ${cantSalida} piezas.`);
+                    return;
+                }
+
+                const destinoSalidaTexto = document.getElementById('destinoSalidaSelect')?.value || 'BASURA / SCRAP';
+                const confirmar = confirm(` CONFIRMACIÓN DE SALIDA:\n\n¿Estás seguro de retirar ${piezas} piezas de "${proyecto}" con destino a: ${destinoSalidaTexto}?`);
+                if (!confirmar) return;
+            }
+
+            // --- 5. OBJETO PAYLOAD ---
+            const payload = {
+                nombre_operador: usuarioActual.nombre ? `${usuarioActual.nombre} (${usuarioActual.rol})` : 'OPERADOR GENERAL',
+                personal: usuarioActual.nombre ? `${usuarioActual.nombre} (${usuarioActual.rol})` : 'OPERADOR GENERAL',
+                turno: usuarioActual.turno,
+                tipo_movimiento: tipoMovimientoSeleccionado,
+                proyecto: proyecto,
+                piezas: piezas,
+                fecha_proceso: fechaProceso,
+                procedencia_origen: procedenciaRaw,
+                rack_origen: vieneDeSuelo ? (vieneDePiso ? 'PISO' : 'LOTE 6') : (document.getElementById('rackOrigen')?.value || 'N/A'),
+                nivel_origen: vieneDeSuelo ? 'SUELO' : (document.getElementById('nivelOrigen')?.value || 'N/A'),
+                lado_origen: vieneDeSuelo ? 'SUELO' : (document.getElementById('ladoOrigen')?.value || 'N/A'),
+                apilado_origen: vieneDeSuelo ? '1' : (document.getElementById('apiladoOrigen')?.value || 'N/A'),
+                rack_destino: tipoMovimientoSeleccionado === 'SALIDA' 
+                    ? (document.getElementById('destinoSalidaSelect')?.value || 'BASURA / SCRAP') 
+                    : (esSinRacks ? selectDestinoVal : selectDestinoVal),
+                rack: tipoMovimientoSeleccionado === 'SALIDA' 
+                    ? 'N/A' 
+                    : (esSinRacks ? selectDestinoVal : selectDestinoVal),
+                nivel_destino: tipoMovimientoSeleccionado === 'SALIDA' ? 'N/A' : (esSinRacks ? 'SUELO' : (document.getElementById('nivelDestino')?.value || '1')),
+                lado: tipoMovimientoSeleccionado === 'SALIDA' ? 'N/A' : (esSinRacks ? notaEspecial : ladoFinal),
+                apilado: tipoMovimientoSeleccionado === 'SALIDA' ? '1' : (document.getElementById('apiladoDestino')?.value || '1')
+            };
+
+            const mensaje = document.getElementById('mensajeEstado');
+            mensaje.style.color = 'var(--kpa-blue)';
+            mensaje.textContent = 'Guardando movimiento...';
+
+                            try {
+                    const response = await fetch(`${API_URL}/api/movimientos`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    //  Manejo de RACK OCUPADO (409)
+                    if (response.status === 409) {
+                        const errData = await response.json();
+                        const ok = confirm(`${errData.detalle}\n\n¿Deseas agregar OTRA tarima en ese mismo slot de todos modos?`);
+                        if (!ok) {
+                            mensaje.style.color = 'var(--warning)';
+                            mensaje.textContent = 'Operación cancelada por el operador.';
+                            return;
+                        }
+                        payload.confirmar_rack_ocupado = true;
+                        return registrarMovimiento(e);
+                    }
+
+                    if (!response.ok) throw new Error("Error en el servidor al guardar");
+
+                    mensaje.style.color = 'var(--kpa-green)';
+                    mensaje.textContent = '¡Movimiento guardado con éxito!';
+
+                    await cargarInventarioCompleto();
+                    if (typeof cargarLote6 === 'function') await cargarLote6();
+                    if (typeof cargarPiso === 'function') await cargarPiso();
+                    if (typeof renderizarMapaRacks === 'function') renderizarMapaRacks();
+
+                    document.getElementById('proyectoInput').value = '';
+                    document.getElementById('inputPiezas').value = '';
+                    const selectRack = document.getElementById('rackDestino');
+                    if (selectRack) {
+                        selectRack.value = '';
+                        verificarDestinoLote6();
+                    }
+                    const selectComp = document.getElementById('selectComponente');
+                    if (selectComp) selectComp.value = '';
+                    const inputOtro = document.getElementById('inputComponenteOtro');
+                    if (inputOtro) { inputOtro.value = ''; inputOtro.style.display = 'none'; }
+                    const vistaPrevia = document.getElementById('vistaPreviaMaterial');
+                    if (vistaPrevia) vistaPrevia.style.display = 'none';
+                    const inputNota = document.getElementById('inputNotaLote6');
+                    if (inputNota) inputNota.value = '';
+                    document.getElementById('inputFechaProceso').value = new Date().toISOString().split('T')[0];
+
+                    setTimeout(() => { mensaje.textContent = ''; }, 3500);
+                            } catch (err) {
+                                console.error("Error al guardar:", err);
+                                mensaje.style.color = 'var(--danger)';
+                                mensaje.textContent = 'Error al guardar el movimiento. Revisa la consola.';
+                            }
+                        }   
+    
+        
+
+        
+        
+
+       async function cargarHistorial() {
+            const tbody = document.getElementById('tablaHistorialBody');
+            if (!tbody) return;
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align: center;">Cargando movimientos...</td></tr>';
+            try {
+                const res = await fetch(`${API_URL}/api/historial`);
+                if (res.ok) {
+                    listaHistorialGlobal = await res.json();
+                    aplicarFiltrosHistorial();
+                } else {
+                    tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--danger);">Error al cargar historial.</td></tr>';
+                }
+            } catch (e) {
+                console.error("Error al cargar historial:", e);
+                tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; color: var(--danger);">Error de conexión con la base de datos.</td></tr>';
+            }
+        }
+
+        function aplicarFiltrosHistorial() {
+            const tbody = document.getElementById('tablaHistorialBody');
+            if (!tbody) return;
+
+            const texto = (document.getElementById('filtroHistorial')?.value || '').trim().toUpperCase();
+            const fechaDesde = document.getElementById('filtroFechaDesde')?.value;
+            const fechaHasta = document.getElementById('filtroFechaHasta')?.value;
+
+            if (!listaHistorialGlobal || listaHistorialGlobal.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; color: var(--text-muted);">Sin movimientos registrados.</td></tr>';
+                return;
+            }
+
+            const filtrados = listaHistorialGlobal.filter(item => {
+                // Excluye movimientos exclusivos de Lote 6 (no tocaron racks WIP)
+                const orig = (item.ubicacion_origen || '').toUpperCase();
+                const dest = (item.ubicacion_destino || '').toUpperCase();
+                const r = (item.rack || '').toUpperCase();
+
+                const tieneQueVerConWIP = orig.includes('RACK') || dest.includes('RACK') || (r && r !== 'N/A' && r !== 'LOTE 6');
+                const esPuroLote6 = (orig.includes('LOTE 6') || dest.includes('LOTE 6')) && !tieneQueVerConWIP;
+                if (esPuroLote6) return false;
+
+                const proy = (item.tipo_proyecto || item.proyecto || '').toUpperCase();
+                const op = (item.nombre_operador || item.personal || '').toUpperCase();
+                const tipo = (item.tipo_movimiento || '').toUpperCase();
+                const ubi = (item.ubicacion_destino || item.ubicacion_origen || '').toUpperCase();
+
+                const coincideTexto = !texto || proy.includes(texto) || op.includes(texto) || tipo.includes(texto) || ubi.includes(texto);
+
+                let fechaItem = '';
+                if (item.fecha_hora) {
+                    const d = new Date(item.fecha_hora);
+                    if (!isNaN(d.getTime())) {
+                        const y = d.getFullYear();
+                        const m = String(d.getMonth() + 1).padStart(2, '0');
+                        const dia = String(d.getDate()).padStart(2, '0');
+                        fechaItem = `${y}-${m}-${dia}`;
+                    } else {
+                        fechaItem = String(item.fecha_hora).split('T')[0];
+                    }
+                }
+
+                const coincideDesde = !fechaDesde || (fechaItem && fechaItem >= fechaDesde);
+                const coincideHasta = !fechaHasta || (fechaItem && fechaItem <= fechaHasta);
+
+                return coincideTexto && coincideDesde && coincideHasta;
+            });
+
+            if (filtrados.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; color: var(--text-muted);">No se encontraron movimientos con los filtros aplicados.</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = '';
+            filtrados.forEach(item => {
+                const esSalida = (item.tipo_movimiento || '').toUpperCase() === 'SALIDA';
+
+                let textoLimpio = (item.ubicacion_destino || 'N/A')
+                    .replace(/RACK\s*R/gi, 'RACK ')
+                    .replace(/Nivel:\s*N/gi, 'Nivel ')
+                    .replace(/Pos:\s*/gi, 'Posición ');
+
+                let detalleUbicacion = esSalida
+                    ? `<span style="color: var(--danger); font-weight: bold;">SALIDA</span> → <strong style="color: var(--warning);">${item.ubicacion_destino || 'BASURA / SCRAP'}</strong>`
+                    : `<strong style="color: #60a5fa; font-size: 13px;">${textoLimpio}</strong>`;
+
+                const operadorReal = item.nombre_operador || item.personal || 'Operador KPA';
+                const piezasReal = item.piezas ? `${item.piezas} pzas` : 'N/A';
+
+                let fechaLegible = 'Reciente';
+                if (item.fecha_hora) {
+                    const fechaObj = new Date(item.fecha_hora);
+                    if (!isNaN(fechaObj.getTime())) {
+                        fechaLegible = fechaObj.toLocaleString('es-MX', {
+                            timeZone: 'America/Mexico_City',
+                            year: 'numeric',
+                            month: '2-digit',
+                            day: '2-digit',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            second: '2-digit',
+                            hour12: true
+                        });
+                    } else {
+                        fechaLegible = item.fecha_hora;
+                    }
+                }
+
+                const botonEliminar = usuarioActual.rol === 'ADMIN'
+                    ? `<button onclick="eliminarMovimiento(${item.id || item.id_movimiento})" class="btn-danger" style="padding: 6px 12px; font-size: 11px; cursor: pointer;">✕ Eliminar</button>`
+                    : `<span style="color: var(--text-muted); font-size: 11px;">Solo lectura</span>`;
+
+                tbody.innerHTML += `
+                    <tr>
+                        <td>#${item.id || item.id_movimiento || 'KPA'}</td>
+                        <td><strong>${(item.tipo_proyecto || item.proyecto || 'EXP').toUpperCase()}</strong></td>
+                        <td><span style="color: ${esSalida ? 'var(--danger)' : 'var(--kpa-green)'}; font-weight: bold;">${item.tipo_movimiento}</span></td>
+                        <td><strong style="color: var(--warning);">${piezasReal}</strong></td>
+                        <td>${operadorReal}</td>
+                        <td>
+                            ${detalleUbicacion}
+                            ${item.fecha_proceso ? `<br><small style="color: var(--kpa-green); font-weight: bold;">F. Proceso: ${item.fecha_proceso.split('T')[0]}</small>` : ''}
+                        </td>
+                        <td>${fechaLegible}</td>
+                        <td>${botonEliminar}</td>
+                    </tr>
+                `;
+            });
+        }
+                            function cambiarVistaInventario(vista) {
+                        const elTabla   = document.getElementById('vistaTablaInventario');
+                        const elMapa    = document.getElementById('vistaMapaRacks');
+                        const btnTabla  = document.getElementById('btnVerTabla');
+                        const btnMapa   = document.getElementById('btnVerMapa');
+
+                        if (vista === 'mapa') {
+                            elTabla.style.display = 'none';
+                            elMapa.style.display  = 'block';
+                            btnMapa.style.background  = 'var(--kpa-blue)';
+                            btnMapa.style.color       = '#fff';
+                            btnTabla.style.background = 'var(--bg-card)';
+                            btnTabla.style.color      = 'var(--text-muted)';
+                            renderizarMapaRacks();
+                        } else {
+                            elTabla.style.display = 'block';
+                            elMapa.style.display  = 'none';
+                            btnTabla.style.background = 'var(--kpa-blue)';
+                            btnTabla.style.color      = '#fff';
+                            btnMapa.style.background  = 'var(--bg-card)';
+                            btnMapa.style.color       = 'var(--text-muted)';
+                        }
+
+                        // FIX AGRESIVO PARA EL SCROLL
+                        setTimeout(() => {
+                            window.scrollTo(0, 0);
+                            document.documentElement.scrollTop = 0;
+                            document.body.scrollTop = 0;
+                            // Si tu contenedor principal tiene scroll propio, esto lo reinicia
+                            const mainContainer = document.querySelector('.main-container');
+                            if (mainContainer) mainContainer.scrollTop = 0;
+                        }, 150);
+                    }
+
+        // FUNCIÓN NUEVA: Radiografía de los 4 niveles y lados independientes
+        function abrirRadiografiaRack(numRack) {
+            const modal = document.getElementById('modalDetalleRack');
+            const titulo = document.getElementById('modalRackTitulo');
+            const subtitulo = document.getElementById('modalRackSubtitulo');
+            const contenedor = document.getElementById('modalRackNivelesContenedor');
+            const btnFiltrar = document.getElementById('btnFiltrarTablaDesdeModal');
+
+            if (!modal) return;
+
+            titulo.textContent = `RACK ${numRack} - RADIOGRAFÍA DE NIVELES`;
+            subtitulo.textContent = `Control de carga por Nivel y Lado`;
+
+            btnFiltrar.onclick = () => {
+                cerrarModalRack();
+                cambiarVistaInventario('tabla');
+                const selectRack = document.getElementById('filtroRackInventario');
+                if (selectRack) {
+                    selectRack.value = `RACK ${numRack}`;
+                    aplicarFiltrosInventario();
+                }
+            };
+
+            // Filtramos materiales de este rack (reconoce "1", "R1", "RACK 1", etc.)
+            const materiales = (listaInventarioGlobal || []).filter(item => {
+                let r = '';
+                if (item.rack && item.rack !== 'N/A') {
+                    r = String(item.rack).replace(/RACK/gi, '').replace(/R/gi, '').trim();
+                } else if (item.ubicacion_destino) {
+                    const m = item.ubicacion_destino.match(/RACK\s*R?([0-9]+)/i);
+                    if (m) r = m[1].trim();
+                }
+                return String(r) === String(numRack);
+            });
+
+            contenedor.innerHTML = '';
+
+            const nivelesConfig = [
+                { nivel: 4, label: 'NIVEL 4 (ALTO)' },
+                { nivel: 3, label: 'NIVEL 3' },
+                { nivel: 2, label: 'NIVEL 2' },
+                { nivel: 1, label: 'NIVEL 1 (PISO)' }
+            ];
+
+            nivelesConfig.forEach(cfg => {
+                // Función flexible para saber si un material pertenece a este nivel
+                const coincideConNivel = (item) => {
+                    const txt = (item.ubicacion_destino || '').toUpperCase();
+                    // Reconoce: "Nivel 4", "Nivel: 4", "Nivel: N4", "Nivel N4", "N4"
+                    const regexNivel = new RegExp(`Nivel:?\\s*N?${cfg.nivel}\\b`, 'i');
+                    const nivelPuro = item.nivel ? String(item.nivel).replace(/\D/g, '') : '';
+                    return regexNivel.test(txt) || nivelPuro === String(cfg.nivel);
+                };
+
+                // Filtramos por lado (Izquierdo / Derecho / Manga)
+                const itemsIzq = materiales.filter(m => {
+                    if (!coincideConNivel(m)) return false;
+                    const txt = (m.ubicacion_destino || '').toUpperCase();
+                    const ladoPuro = (m.lado || '').toUpperCase();
+                    return txt.includes('IZQUIERDO') || txt.includes('IZQ') || txt.includes('MANGA') || txt.includes('AMBOS') ||
+                           ladoPuro.includes('IZQUIERDO') || ladoPuro.includes('AMBOS');
+                });
+
+                const itemsDer = materiales.filter(m => {
+                    if (!coincideConNivel(m)) return false;
+                    const txt = (m.ubicacion_destino || '').toUpperCase();
+                    const ladoPuro = (m.lado || '').toUpperCase();
+                    return txt.includes('DERECHO') || txt.includes('DER') || txt.includes('MANGA') || txt.includes('AMBOS') ||
+                           ladoPuro.includes('DERECHO') || ladoPuro.includes('AMBOS');
+                });
+
+                const renderLado = (nombreLado, items) => {
+                    if (items.length === 0) {
+                        return `
+                            <div class="hueco-slot vacio" style="border: 2px dashed var(--kpa-green); background: rgba(16, 185, 129, 0.08); padding: 14px; border-radius: 10px; text-align: center;">
+                                <strong style="font-size: 11px; color: var(--kpa-green);">${nombreLado}</strong>
+                                <div style="font-size: 13px; font-weight: bold; color: var(--kpa-green); margin-top: 4px;"> 100% LIBRE</div>
+                                <small style="color: var(--text-muted); font-size: 10px;">Listo para recibir tarima</small>
+                            </div>
+                        `;
+                    }
+
+                    const estaLlenoAlTope = items.some(it => {
+                        const txt = (it.ubicacion_destino || '').toUpperCase();
+                        return txt.includes('LLENO') || txt.includes('MANGA') || txt.includes('AMBOS');
+                    });
+
+                    const totalPzas = items.reduce((acc, it) => acc + (parseInt(it.piezas, 10) || 0), 0);
+                    const proyectos = items.map(it => it.proyecto || 'EXP').join(', ');
+
+                    if (estaLlenoAlTope) {
+                        return `
+                            <div class="hueco-slot ocupado" style="border: 2px solid var(--danger); background: rgba(239, 68, 68, 0.18); padding: 14px; border-radius: 10px; text-align: left;">
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <strong style="font-size: 11px; color: var(--danger);">${nombreLado}</strong>
+                                    <span style="font-size: 10px; background: var(--danger); color: #fff; padding: 2px 6px; border-radius: 4px; font-weight: bold;"> LLENO AL TOPE</span>
+                                </div>
+                                <div style="color: var(--warning); font-weight: bold; font-size: 13px; margin-top: 4px;">${proyectos}</div>
+                                <div style="font-size: 11px; color: #fff;">${totalPzas} pzas • ${items.length} tarima(s)</div>
+                                <small style="color: #fca5a5; font-size: 10px;">No cabe más material aquí</small>
+                            </div>
+                        `;
+                    } else {
+                        return `
+                            <div class="hueco-slot ocupado" style="border: 2px solid var(--warning); background: rgba(245, 158, 11, 0.18); padding: 14px; border-radius: 10px; text-align: left;">
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <strong style="font-size: 11px; color: var(--warning);">${nombreLado}</strong>
+                                    <span style="font-size: 10px; background: var(--warning); color: #000; padding: 2px 6px; border-radius: 4px; font-weight: bold;"> TIENE ESPACIO</span>
+                                </div>
+                                <div style="color: var(--warning); font-weight: bold; font-size: 13px; margin-top: 4px;">${proyectos}</div>
+                                <div style="font-size: 11px; color: #fff;">${totalPzas} pzas • ${items.length} tarima(s)</div>
+                                <small style="color: #fef08a; font-size: 10px;">Cabe otra tarima en este lado</small>
+                            </div>
+                        `;
+                    }
+                };
+
+                contenedor.innerHTML += `
+                    <div class="estante-nivel">
+                        <div style="font-size: 12px; font-weight: 800; color: var(--kpa-cyan); margin-bottom: 8px; text-transform: uppercase;">
+                             ${cfg.label}
+                        </div>
+                        <div class="huecos-grid">
+                            ${renderLado('LADO IZQUIERDO', itemsIzq)}
+                            ${renderLado('LADO DERECHO', itemsDer)}
+                        </div>
+                    </div>
+                `;
+            });
+
+            modal.style.display = 'flex';
+        }
+
+        function cerrarModalRack() {
+            const modal = document.getElementById('modalDetalleRack');
+            if (modal) modal.style.display = 'none';
+        }
+
+
+        // AUTO-DETECCIÓN INTELIGENTE DEL TURNO POR RELOJ
+        function detectarTurnoActual() {
+            const hora = new Date().getHours();
+            if (hora >= 7 && hora < 15) return "1er Turno (07:00 - 15:00)";
+            if (hora >= 15 && hora < 23) return "2do Turno (15:00 - 23:00)";
+            return "3er Turno (23:00 - 07:00)";
+        }
+
+        // En window.onload: Revisa sesión guardada y preselecciona turno
+        const originalOnload = window.onload;
+        window.onload = async () => {
+            if (originalOnload) await originalOnload();
+
+            // 1. Preseleccionar turno automático
+            const selectTurno = document.getElementById('turnoFijo');
+            if (selectTurno) selectTurno.value = detectarTurnoActual();
+
+            // 2. Revisar si este celular tiene sesión recordada
+            const sesionGuardada = localStorage.getItem('kpa_usuario_activo');
+            if (sesionGuardada) {
+                try {
+                    usuarioActual = JSON.parse(sesionGuardada);
+                    // Actualiza turno al actual del día
+                    usuarioActual.turno = detectarTurnoActual();
+                    aplicarSesionEnPantalla();
+                } catch (e) {
+                    localStorage.removeItem('kpa_usuario_activo');
+                }
+            }
+        };
+
+        function aplicarSesionEnPantalla() {
+            document.getElementById('lblUsuarioActivo').textContent = `${usuarioActual.nombre} (${usuarioActual.rol})`;
+            document.getElementById('lblInfoOperador').textContent = `${usuarioActual.nombre} [${usuarioActual.rol}] - ${usuarioActual.turno}`;
+            document.getElementById('stepIdentificacion').style.display = 'none';
+            document.getElementById('stepOperacion').style.display = 'block';
+
+            if (usuarioActual.rol === 'ADMIN') {
+        document.getElementById('btnTabPersonal').style.display = 'block';
+    } else {
+        document.getElementById('btnTabPersonal').style.display = 'none';
+    }
+        }
+
+        function continuarAlSistema(e) {
+            e.preventDefault();
+            const rol = document.getElementById('tipoRol').value;
+            const nombre = document.getElementById('selectPersonal').value;
+            const passwordIngresada = document.getElementById('inputPassword').value.trim().toUpperCase();
+            const turno = document.getElementById('turnoFijo').value;
+            const recordar = document.getElementById('checkRecordarSesion').checked;
+
+            if (!rol || !nombre || !passwordIngresada || !turno) {
+                alert('Complete todos los campos.');
+                return;
+            }
+
+                        // Busca si tiene PIN específico en la base de datos
+            const operadorObj = listaPersonalGlobal.find(p => p.nombre === nombre);
+            // Si el operador tiene PIN guardado en la BD, ESE es el único válido.
+            // Si no tiene PIN, usamos el apellido como respaldo.
+            const apellidoReal = nombre.trim().split(' ').pop().toUpperCase();
+            const pinPersonal = operadorObj && operadorObj.pin ? String(operadorObj.pin).trim().toUpperCase() : apellidoReal;
+
+            if (rol === 'ADMIN') {
+                if (nombre.toUpperCase().includes('ALEXIS GARCIA')) {
+                    if (passwordIngresada !== '1397' && passwordIngresada !== pinPersonal) {
+                        alert("Contraseña de Administrador Principal incorrecta.");
+                        return;
+                    }
+                } else {
+                    if (passwordIngresada !== pinPersonal) {
+                        alert("PIN de Administrador incorrecto. Asegúrate de usar la contraseña que registraste.");
+                        return;
+                    }
+                }
+            } else {
+                // Para montacarguistas y líderes, SOLO vale el PIN que se registró.
+                // Quitamos el "|| apellidoReal" para evitar que usen el apellido por error.
+                if (passwordIngresada !== pinPersonal) {
+                    alert("PIN incorrecto. Revisa tu contraseña o pídele al administrador que la actualice.");
+                    return;
+                }
+            }
+
+            usuarioActual = { rol, nombre, turno };
+
+            // Guarda en este celular si marcó la casilla
+            if (recordar) {
+                localStorage.setItem('kpa_usuario_activo', JSON.stringify(usuarioActual));
+            } else {
+                localStorage.removeItem('kpa_usuario_activo');
+            }
+
+            aplicarSesionEnPantalla();
+                iniciarHeartbeat();
+
+        }
+
+        function cerrarSesion() {
+            detenerHeartbeat();
+
+            localStorage.removeItem('kpa_usuario_activo'); // Borra sesión del cel
+            usuarioActual = { rol: '', nombre: '', turno: '' };
+            document.getElementById('stepIdentificacion').style.display = 'block';
+            document.getElementById('stepOperacion').style.display = 'none';
+            document.getElementById('formMovimiento').style.display = 'none';
+            document.getElementById('inputPassword').value = '';
+            document.getElementById('lblUsuarioActivo').textContent = 'No identificado';
+
+            document.getElementById('btnTabPersonal').style.display = 'none';
+            document.getElementById('contenidoPersonalAdmin').style.display = 'none';
+            document.getElementById('mensajeAccesoDenegado').style.display = 'block';
+
+            // Actualiza turno al reloj actual
+            const selectTurno = document.getElementById('turnoFijo');
+            if (selectTurno) selectTurno.value = detectarTurnoActual();
+        }
+
+
+        async function agregarPersonal(e) {
+            e.preventDefault();
+            if (usuarioActual.rol !== 'ADMIN') {
+                alert('Acceso denegado. Solo el administrador puede registrar personal.');
+                return;
+            }
+            
+            // Toma el valor y lo normaliza a 'ADMIN' si seleccionaron Administrador
+            let rol = document.getElementById('nuevoRolPersonal').value;
+            if (rol.toUpperCase().includes('ADMIN')) rol = 'ADMIN';
+
+            const nombre = document.getElementById('inputNuevoNombre').value.trim().toUpperCase();
+            const pin = document.getElementById('inputNuevoPin').value.trim().toUpperCase();
+
+            const status = document.getElementById('statusPersonal');
+            status.style.color = 'var(--kpa-blue)';
+            status.textContent = 'Guardando en Clever Cloud...';
+
+            try {
+                const res = await fetch(`${API_URL}/api/personal`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ rol, nombre, turno: 'MATUTINO', pin })
+                });
+
+                if (res.ok) {
+                    const data = await res.json();
+                    document.getElementById('inputNuevoNombre').value = '';
+                    document.getElementById('inputNuevoPin').value = '';
+                    status.style.color = 'var(--kpa-green)';
+                    status.textContent = `¡Operador registrado con éxito! PIN de acceso: ${data.pin || pin}`;
+                    await cargarPersonalBD();
+                    setTimeout(() => { status.textContent = ''; }, 4500);
+                } else {
+                    const errJson = await res.json().catch(() => ({}));
+                    status.style.color = 'var(--danger)';
+                    status.textContent = `Error: ${errJson.error || 'No se pudo registrar en la base de datos.'}`;
+                }
+            } catch (err) {
+                console.error(err);
+                status.style.color = 'var(--danger)';
+                status.textContent = 'Error de conexión con el servidor.';
+            }
+        }
+
+        async function eliminarPersonal(id) {
+            if (usuarioActual.rol !== 'ADMIN') {
+                alert('Acceso denegado. Solo el administrador puede eliminar personal.');
+                return;
+            }
+            if (!confirm('¿Seguro que deseas eliminar a este operador de la base de datos?')) return;
+            try {
+                const res = await fetch(`${API_URL}/api/personal/${id}`, { method: 'DELETE' });
+                if (res.ok) {
+                    await cargarPersonalBD();
+                } else {
+                    alert('Error al eliminar operador.');
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        function renderizarTablaPersonal() {
+            const tbody = document.getElementById('tablaPersonalBody');
+            if (!tbody) return;
+            tbody.innerHTML = '';
+            if (listaPersonalGlobal.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align: center;">No hay personal registrado.</td></tr>';
+                return;
+            }
+            // Solo ALEXIS GARCIA tiene permiso de ver las contraseñas reales
+            const soyAlexis = usuarioActual.nombre.toUpperCase().includes('ALEXIS GARCIA');
+
+            listaPersonalGlobal.forEach(p => {
+                                const apellido = p.nombre.trim().split(' ').pop();
+                // Forzamos a que si existe un PIN en la BD, se muestre ese. Si no, el apellido.
+                const pinReal = (p.pin && p.pin.trim() !== '') ? p.pin : apellido;
+
+                // Si eres tú (Alexis), ves el PIN real en amarillo.
+                const claveVisible = soyAlexis 
+                    ? `<span style="color: var(--warning); font-family: monospace; font-weight: bold;">${p.nombre.toUpperCase().includes('ALEXIS GARCIA') ? '1397' : pinReal}</span>` 
+                    : `<span style="color: var(--text-muted); letter-spacing: 2px;">••••••••</span>`;
+
+                // Solo protege tu cuenta de no ser eliminada
+                const esAdminPrincipal = p.nombre.toUpperCase().includes('ALEXIS GARCIA');
+                const botonAccion = esAdminPrincipal 
+                    ? '<span style="color: var(--kpa-green); font-size: 11px; font-weight: bold;">Super Admin</span>' 
+                    : `<button onclick="eliminarPersonal(${p.id_operador || p.id})" class="btn-danger" style="cursor: pointer;">Eliminar</button>`;
+
+                    tbody.innerHTML += `
+                        <tr data-nombre="${(p.nombre || '').toUpperCase()}">
+                            <td>#${p.id_operador || p.id || 'BD'}</td>
+                            <td><span style="color: ${p.rol === 'ADMIN' ? 'var(--warning)' : 'var(--kpa-cyan)'}; font-weight: bold;">${p.rol}</span></td>
+                            <td>
+                                <span class="dot-online" style="display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--text-muted); margin-right:8px; vertical-align:middle;"></span>
+                                <strong>${p.nombre}</strong>
+                            </td>
+                            <td>${claveVisible}</td>
+                            <td>${botonAccion}</td>
+                        </tr>
+                    `;
+            });
+        }
+
+        function filtrarOperadoresAdmin() {
+            const filtro = (document.getElementById('filtroTablaPersonal').value || '').toUpperCase();
+            document.querySelectorAll('#tablaPersonalBody tr').forEach(fila => {
+                fila.style.display = fila.textContent.toUpperCase().includes(filtro) ? '' : 'none';
+            });
+        }
+
+
+        
+         // MOTOR DE IA//
+        
+        function sugerirUbicacionIA() {
+            const proyectoInput = (document.getElementById('proyectoInput').value || '').trim().toUpperCase();
+            const piezasInput = parseInt(document.getElementById('inputPiezas').value, 10) || 0;
+            const compSel = (document.getElementById('selectComponente')?.value || '').toUpperCase();
+            const cajaSugerencia = document.getElementById('cajaSugerenciaIA');
+            const tituloSugerencia = document.getElementById('aiTituloSugerencia');
+            const explicacion = document.getElementById('aiExplicacion');
+
+            if (!proyectoInput) {
+                alert(" Primero escribe el Número de Proyecto / Material para que la IA pueda buscar coincidencias.");
+                document.getElementById('proyectoInput').focus();
+                return;
+            }
+
+            // =====================================================================
+            // 1. CÁLCULO DE ROTACIÓN ABC (Basado en Historial)
+            // =====================================================================
+            let rotacion = 'C'; // Por defecto asumimos que es C
+            if (listaHistorialGlobal && listaHistorialGlobal.length > 0) {
+                // Contamos cuántos movimientos tiene este proyecto
+                const movimientosDelProyecto = listaHistorialGlobal.filter(m => {
+                    const proy = (m.tipo_proyecto || m.proyecto || '').toUpperCase();
+                    return proy.includes(proyectoInput);
+                }).length;
+
+                // Reglas de negocio (puedes ajustar estos números):
+                // Si tiene más de 15 movimientos, es Rotación A (Alta)
+                // Si tiene entre 5 y 15, es Rotación B (Media)
+                // Si tiene menos de 5, es Rotación C (Baja)
+                if (movimientosDelProyecto >= 15) rotacion = 'A';
+                else if (movimientosDelProyecto >= 5) rotacion = 'B';
+                else rotacion = 'C';
+            }
+
+            // =====================================================================
+            // 2. MAPA DE OCUPACIÓN FÍSICA
+            // =====================================================================
+            const mapaOcupacion = {};
+            for (let r = 1; r <= 19; r++) {
+                mapaOcupacion[r] = {
+                    totalTarimas: 0,
+                    proyectos: new Set(),
+                    bahias: {} 
+                };
+                for (let n = 1; n <= 4; n++) {
+                    mapaOcupacion[r].bahias[`${n}-IZQUIERDO`] = { ocupada: false, lleno: false, items: [] };
+                    mapaOcupacion[r].bahias[`${n}-DERECHO`] = { ocupada: false, lleno: false, items: [] };
+                }
+            }
+
+            (listaInventarioGlobal || []).forEach(item => {
+                const rRaw = String(item.rack || '').toUpperCase();
+                const ubiRaw = String(item.ubicacion_destino || '').toUpperCase();
+                if (rRaw === 'PISO' || rRaw === 'LOTE 6' || ubiRaw.includes('PISO') || ubiRaw.includes('LOTE 6')) return;
+                
+                let rNum = null;
+                if (item.rack && item.rack !== 'N/A') {
+                    rNum = parseInt(String(item.rack).replace(/\D/g, ''), 10);
+                } else if (item.ubicacion_destino) {
+                    const m = item.ubicacion_destino.match(/RACK\s*R?([0-9]+)/i);
+                    if (m) rNum = parseInt(m[1], 10);
+                }
+
+                if (!rNum || rNum < 1 || rNum > 19) return;
+
+                const txt = (item.ubicacion_destino || '').toUpperCase();
+                const proy = (item.proyecto || '').toUpperCase();
+                mapaOcupacion[rNum].totalTarimas++;
+                mapaOcupacion[rNum].proyectos.add(proy);
+
+                for (let n = 1; n <= 4; n++) {
+                    const matchNivel = new RegExp(`Nivel:?\\s*N?${n}\\b`, 'i').test(txt);
+                    if (matchNivel) {
+                        const esIzq = txt.includes('IZQ') || txt.includes('MANGA') || txt.includes('AMBOS');
+                        const esDer = txt.includes('DER') || txt.includes('MANGA') || txt.includes('AMBOS');
+                        const estaLleno = txt.includes('LLENO') || txt.includes('MANGA') || txt.includes('AMBOS');
+
+                        if (esIzq) {
+                            mapaOcupacion[rNum].bahias[`${n}-IZQUIERDO`].ocupada = true;
+                            if (estaLleno) mapaOcupacion[rNum].bahias[`${n}-IZQUIERDO`].lleno = true;
+                            mapaOcupacion[rNum].bahias[`${n}-IZQUIERDO`].items.push(item);
+                        }
+                        if (esDer) {
+                            mapaOcupacion[rNum].bahias[`${n}-DERECHO`].ocupada = true;
+                            if (estaLleno) mapaOcupacion[rNum].bahias[`${n}-DERECHO`].lleno = true;
+                            mapaOcupacion[rNum].bahias[`${n}-DERECHO`].items.push(item);
+                        }
+                    }
+                }
+            });
+
+            // =====================================================================
+            // 3. MOTOR DIFUSO CON ROTACIÓN ABC
+            // =====================================================================
+            let mejorRack = null;
+            let mejorNivel = null;
+            let mejorLado = null;
+            let mejorPuntuacion = -1;
+                        let razonIA = "";
+
+            const esCargaPesada = piezasInput >= 1000; 
+
+            for (let r = 1; r <= 19; r++) {
+                let puntuacionRack = 0;
+                let razonesRack = [];
+
+                // Si el rack ya tiene este material, nos ayuda a no regarlo
+                if (mapaOcupacion[r].proyectos.has(proyectoInput)) {
+                    puntuacionRack += 100; 
+                    razonesRack.push("ya hay de este material aquí, no lo reguemos");
+                }
+
+                // Balanceo  racks vacíos o con pocas tarimas suman puntos
+                if (mapaOcupacion[r].totalTarimas === 0) puntuacionRack += 50;
+                else if (mapaOcupacion[r].totalTarimas < 4) puntuacionRack += 30;
+                else if (mapaOcupacion[r].totalTarimas > 10) puntuacionRack -= 50; 
+
+                for (let n = 1; n <= 4; n++) {
+                    for (let lado of ['IZQUIERDO', 'DERECHO']) {
+                        const bahia = mapaOcupacion[r].bahias[`${n}-${lado}`];
+                        
+                        if (bahia.lleno) continue;
+
+                        let puntuacionBahia = puntuacionRack;
+                        let razonBahia = [...razonesRack];
+
+                        
+                        if (esCargaPesada) {
+                            if (n === 1) { 
+                                puntuacionBahia += 150; 
+                                razonBahia.push("la carga viene muy pesada, va aquí abajo "); 
+                            } else { 
+                                puntuacionBahia -= 100; 
+                            }
+                        } else if (rotacion === 'A') {
+                            if (n === 1) { puntuacionBahia += 100; razonBahia.push("es un proyecto que se mueve mucho, lo dejamos a la mano en el piso"); }
+                            else if (n === 2) { puntuacionBahia += 80; razonBahia.push("es un proyecto de alta rotación, aqui va ir"); }
+                            else { puntuacionBahia -= 50; }
+                        } else if (rotacion === 'B') {
+                            if (n === 2 || n === 3) { puntuacionBahia += 70; razonBahia.push("rotación media, nivel intermedio es perfecto"); }
+                            else if (n === 1) { puntuacionBahia += 30; }
+                            else { puntuacionBahia += 10; }
+                        } else {
+                            if (n === 4) { puntuacionBahia += 80; razonBahia.push("se mueve poco, lo subimos hasta arriba "); }
+                            else if (n === 3) { puntuacionBahia += 50; }
+                            else { puntuacionBahia -= 30; }
+                        }
+
+                        if (puntuacionBahia > mejorPuntuacion) {
+                            mejorPuntuacion = puntuacionBahia;
+                            mejorRack = r;
+                            mejorNivel = n;
+                            mejorLado = lado;
+                            
+                            // Construimos una explicación más natural
+                            if (razonBahia.length > 0) {
+                                razonIA = `Te sugiero este lugar porque ${razonBahia.join(' y ')}.`;
+                            } else {
+                                razonIA = "Es el espacio más libre y seguro que tenemos";
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. APLICAR VALORES
+            if (mejorRack && mejorNivel && mejorLado) {
+                const selectRack = document.getElementById('rackDestino');
+                const selectNivel = document.getElementById('nivelDestino');
+                const selectLado = document.getElementById('ladoDestino');
+
+                if (selectRack) selectRack.value = String(mejorRack);
+                if (selectNivel) selectNivel.value = String(mejorNivel);
+                if (selectLado) selectLado.value = mejorLado;
+                // Abre los detalles de nivel, lado y casilla de Manga
+                verificarDestinoLote6();
+                
+                if (typeof verificarDestinoLote6 === 'function') verificarDestinoLote6(); 
+
+                cajaSugerencia.style.display = 'block';
+                const nombreNivelLegible = mejorNivel === 1 ? 'Nivel 1 (Piso)' : (mejorNivel === 4 ? 'Nivel 4 (Alto)' : `Nivel ${mejorNivel}`);
+                
+                // Agregamos la rotación al título para que se vea en la pantalla
+                tituloSugerencia.textContent = `[Rotación ${rotacion}] RACK ${mejorRack} • ${nombreNivelLegible} • LADO ${mejorLado}`;
+                explicacion.innerHTML = razonIA;
+
+                [selectRack, selectNivel, selectLado].forEach(el => {
+                    if (el) {
+                        el.style.borderColor = '#a855f7';
+                        setTimeout(() => { el.style.borderColor = 'var(--border-color)'; }, 2500);
+                    }
+                });
+            } else {
+                alert(" Almacén al 100% de capacidad. No se encontraron bahías disponibles.");
+            }
+        }
+        async function eliminarMovimiento(id) {
+            if (usuarioActual.rol !== 'ADMIN') {
+                alert("Acceso denegado: Solo los administradores pueden eliminar registros.");
+                return;
+            }
+
+            const confirmar = confirm(` ATENCIÓN ADMINISTRADOR:\n\n¿Estás seguro de eliminar el movimiento #${id}?\n\nAl eliminarlo, el inventario activo, los Racks y los contadores se recalcularán automáticamente.`);
+            if (!confirmar) return;
+
+            try {
+                const res = await fetch(`${API_URL}/api/movimientos/${id}`, { method: 'DELETE' });
+                if (res.ok) {
+                    alert(` Movimiento #${id} eliminado correctamente.`);
+                    await cargarHistorial();
+                    await cargarInventarioCompleto();
+                    if (typeof renderizarMapaRacks === 'function') renderizarMapaRacks();
+                } else {
+                    const errorJson = await res.json().catch(() => ({}));
+                    alert(` Error al eliminar: ${errorJson.error || 'Ruta no encontrada en el servidor'}`);
+                }
+            } catch (err) {
+                console.error("Error al eliminar:", err);
+                alert("Error de conexión con el servidor.");
+            }
+        }
+                function verificarDestinoLote6() {
+            const selectRack = document.getElementById('rackDestino');
+            const bloqueDetallesRack = document.getElementById('detallesRackDestino');
+            const bloqueNota = document.getElementById('bloqueNotaLote6');
+            const inputNota = document.getElementById('inputNotaLote6');
+            const labelNota = document.getElementById('labelNotaLote6');
+
+            if (!selectRack) return;
+            const val = selectRack.value;
+
+            if (val === 'LOTE 6' || val === 'PISO') {
+                // Suelo: apaga niveles de rack y prende la nota
+                if (bloqueDetallesRack) bloqueDetallesRack.style.display = 'none';
+                if (bloqueNota) {
+                    bloqueNota.style.display = 'block';
+                    if (labelNota) {
+                        labelNota.textContent = val === 'PISO' 
+                            ? "Referencia en Piso Temporal (Opcional):" 
+                            : "Referencia en Lote 6 (Opcional):";
+                    }
+                    if (inputNota) {
+                        inputNota.placeholder = val === 'PISO' 
+                            ? "EJ. FRENTE AL RACK 4, PASILLO CENTRAL" 
+                            : "EJ. JUNTO A LA CORTINA, AL FONDO, FILA 2";
+                    }
+                }
+            } else if (val !== '') {
+                
+                if (bloqueDetallesRack) bloqueDetallesRack.style.display = 'block';
+                if (bloqueNota) {
+                    bloqueNota.style.display = 'none';
+                    if (inputNota) inputNota.value = '';
+                }
+            } else {
+                // En blanco
+                if (bloqueDetallesRack) bloqueDetallesRack.style.display = 'none';
+                if (bloqueNota) bloqueNota.style.display = 'none';
+            }
+        }
+                
+
+        // 2. Consulta y calcula el inventario de Lote 6
+        let listaLote6Global = [];
+
+        async function cargarLote6() {
+            const tbody = document.getElementById('tablaLote6Body');
+            if (!tbody) return;
+
+            // Filtra de la lista de inventario todos los que estén en LOTE 6
+            listaLote6Global = (listaInventarioGlobal || []).filter(item => {
+                const r = String(item.rack || '').toUpperCase();
+                const ubi = String(item.ubicacion_destino || '').toUpperCase();
+                return r === 'LOTE 6' || ubi.includes('LOTE 6');
+            });
+
+            // Actualiza los contadores
+            const totalPzas = listaLote6Global.reduce((acc, it) => acc + (parseInt(it.piezas, 10) || 0), 0);
+            const totalTarimas = listaLote6Global.length;
+
+            const elPzas = document.getElementById('kpiPiezasLote6');
+            const elTar = document.getElementById('kpiTarimasLote6');
+            if (elPzas) elPzas.textContent = `${totalPzas.toLocaleString('es-MX')} pzas`;
+            if (elTar) elTar.textContent = totalTarimas;
+
+            aplicarFiltrosLote6();
+        }
+
+        // 3. Pinta la tabla y permite buscar por proyecto o nota
+        function aplicarFiltrosLote6() {
+            const tbody = document.getElementById('tablaLote6Body');
+            if (!tbody) return;
+
+            const texto = (document.getElementById('filtroLote6')?.value || '').trim().toUpperCase();
+
+            const filtrados = listaLote6Global.filter(item => {
+                const proy = (item.proyecto || '').toUpperCase();
+                const ubi = (item.ubicacion_destino || '').toUpperCase();
+                const op = (item.personal || item.nombre_operador || '').toUpperCase();
+                return !texto || proy.includes(texto) || ubi.includes(texto) || op.includes(texto);
+            });
+
+            if (filtrados.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">No hay material registrado en Lote 6 actualmente.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = '';
+            filtrados.forEach(item => {
+                let fProc = item.fecha_proceso ? String(item.fecha_proceso).split('T')[0] : 'N/A';
+                let fReg = item.fecha_hora ? String(item.fecha_hora).split('T')[0] : 'Reciente';
+
+                // Limpia el texto de la referencia en piso
+                let referencia = (item.ubicacion_destino || 'Piso general')
+                    .replace(/RACK\s*LOTE 6,?/gi, '')
+                    .replace(/Nivel:\s*PISO,?/gi, '')
+                    .replace(/Lado:\s*/gi, '')
+                    .replace(/Pos:\s*1/gi, '')
+                    .trim() || 'Estiba libre en piso';
+
+                tbody.innerHTML += `
+                    <tr>
+                        <td><strong style="color: var(--kpa-cyan); font-size: 14px;">${(item.proyecto || 'EXP').toUpperCase()}</strong></td>
+                        <td><strong style="color: var(--warning); font-size: 15px;">${item.piezas || 0} pzas</strong></td>
+                        <td><span style="color: #cbd5e1;"> ${referencia}</span></td>
+                        <td>${item.personal || item.nombre_operador || 'Operador'}</td>
+                        <td>
+                            <div><strong>Reg:</strong> ${fReg}</div>
+                            <small style="color: var(--kpa-green); font-weight: bold;">F. Proceso: ${fProc}</small>
+                        </td>
+                    </tr>
+                `;
+            });
+        }
+
+        function actualizarVistaPreviaComponente() {
+            const proy = document.getElementById('proyectoInput')?.value.trim().toUpperCase();
+            const sel = document.getElementById('selectComponente');
+            const inputOtro = document.getElementById('inputComponenteOtro');
+            const vista = document.getElementById('vistaPreviaMaterial');
+
+            if (!sel || !vista) return;
+
+            // Si escogen 'OTRO', abre la cajita de texto
+            if (sel.value === 'OTRO') {
+                if (inputOtro) inputOtro.style.display = 'block';
+            } else {
+                if (inputOtro) {
+                    inputOtro.style.display = 'none';
+                    inputOtro.value = '';
+                }
+            }
+
+            const compFinal = sel.value === 'OTRO' ? (inputOtro?.value.trim().toUpperCase() || '') : sel.value;
+
+            if (proy && compFinal) {
+                vista.style.display = 'block';
+                vista.innerHTML = `Identificador oficial: <span style="color: #fff; font-size: 13px;">${proy}-${compFinal}</span>`;
+            } else {
+                vista.style.display = 'none';
+            }
+
+            if (typeof actualizarTarimasDisponiblesSalida === 'function') actualizarTarimasDisponiblesSalida();
+
+            // Si están moviendo una manga, activa en automático la casilla de ambos lados
+    const checkManga = document.getElementById('ambosLadosCheck');
+    if (checkManga && compFinal.includes('MANGA')) {
+        checkManga.checked = true;
+    }
+
+
+        }
+
+        // Si cambian el texto del proyecto, también se actualiza la vista previa
+        document.getElementById('proyectoInput')?.addEventListener('input', actualizarVistaPreviaComponente);
+
+        
+
+        // Alternar entre ver el material en piso o el historial de Lote 6
+        function cambiarVistaLote6(vista) {
+            const elStock = document.getElementById('contenedorLote6Stock');
+            const elHist = document.getElementById('contenedorLote6Historial');
+            const btnStock = document.getElementById('btnVistaLote6Stock');
+            const btnHist = document.getElementById('btnVistaLote6Historial');
+
+            if (vista === 'historial') {
+                elStock.style.display = 'none';
+                elHist.style.display = 'block';
+                btnHist.style.background = 'var(--kpa-blue)';
+                btnHist.style.color = '#fff';
+                btnStock.style.background = 'var(--bg-card)';
+                btnStock.style.color = 'var(--text-muted)';
+                cargarHistorialLote6();
+            } else {
+                elStock.style.display = 'block';
+                elHist.style.display = 'none';
+                btnStock.style.background = 'var(--kpa-blue)';
+                btnStock.style.color = '#fff';
+                btnHist.style.background = 'var(--bg-card)';
+                btnHist.style.color = 'var(--text-muted)';
+                cargarLote6();
+            }
+        }
+
+        // Carga y filtra únicamente los movimientos que tocaron Lote 6
+        let listaHistorialLote6Global = [];
+
+        async function cargarHistorialLote6() {
+            // Asegura tener el historial más reciente
+            if (!listaHistorialGlobal || listaHistorialGlobal.length === 0) {
+                try {
+                    const res = await fetch(`${API_URL}/api/historial`);
+                    if (res.ok) listaHistorialGlobal = await res.json();
+                } catch(e) {}
+            }
+
+            // Filtra solo los movimientos donde el origen o destino sea Lote 6
+            listaHistorialLote6Global = (listaHistorialGlobal || []).filter(item => {
+                const orig = (item.ubicacion_origen || '').toUpperCase();
+                const dest = (item.ubicacion_destino || '').toUpperCase();
+                const r = (item.rack || '').toUpperCase();
+                return orig.includes('LOTE 6') || dest.includes('LOTE 6') || r === 'LOTE 6';
+            });
+
+            aplicarFiltrosHistorialLote6();
+        }
+
+        function aplicarFiltrosHistorialLote6() {
+            const tbody = document.getElementById('tablaHistorialLote6Body');
+            if (!tbody) return;
+
+            const texto = (document.getElementById('filtroHistorialLote6')?.value || '').trim().toUpperCase();
+
+            const filtrados = listaHistorialLote6Global.filter(item => {
+                const proy = (item.tipo_proyecto || item.proyecto || '').toUpperCase();
+                const op = (item.nombre_operador || item.personal || '').toUpperCase();
+                const ubi = (item.ubicacion_destino || item.ubicacion_origen || '').toUpperCase();
+                return !texto || proy.includes(texto) || op.includes(texto) || ubi.includes(texto);
+            });
+
+            if (filtrados.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; color: var(--text-muted);">Sin movimientos registrados para Lote 6.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = '';
+            filtrados.forEach(item => {
+                const esSalida = (item.tipo_movimiento || '').toUpperCase() === 'SALIDA';
+                const botonEliminar = usuarioActual.rol === 'ADMIN'
+                    ? `<button onclick="eliminarMovimiento(${item.id || item.id_movimiento})" class="btn-danger" style="padding: 6px 12px; font-size: 11px; cursor: pointer;">✕ Eliminar</button>`
+                    : `<span style="color: var(--text-muted); font-size: 11px;">Solo lectura</span>`;
+
+                let fechaLegible = item.fecha_hora ? String(item.fecha_hora).split('T')[0] : 'Reciente';
+
+                tbody.innerHTML += `
+                    <tr>
+                        <td>#${item.id || item.id_movimiento || 'KPA'}</td>
+                        <td><strong style="color: var(--kpa-cyan);">${(item.tipo_proyecto || item.proyecto || 'EXP').toUpperCase()}</strong></td>
+                        <td><span style="color: ${esSalida ? 'var(--danger)' : 'var(--kpa-green)'}; font-weight: bold;">${item.tipo_movimiento}</span></td>
+                        <td><strong style="color: var(--warning);">${item.piezas || 0} pzas</strong></td>
+                        <td>${item.nombre_operador || item.personal || 'Operador'}</td>
+                        <td><small style="color: #cbd5e1;">${item.ubicacion_destino || item.ubicacion_origen || 'Lote 6'}</small></td>
+                        <td>${fechaLegible}</td>
+                        <td>${botonEliminar}</td>
+                    </tr>
+                `;
+            });
+        }
+// ==========================================================
+        // MÓDULO PISO TEMPORAL (INVENTARIO Y MOVIMIENTOS)
+        // ==========================================================
+        function cambiarVistaPiso(vista) {
+            const elStock = document.getElementById('contenedorPisoStock');
+            const elHist = document.getElementById('contenedorPisoHistorial');
+            const btnStock = document.getElementById('btnVistaPisoStock');
+            const btnHist = document.getElementById('btnVistaPisoHistorial');
+
+            if (vista === 'historial') {
+                if (elStock) elStock.style.display = 'none';
+                if (elHist) elHist.style.display = 'block';
+                if (btnHist) { btnHist.style.background = 'var(--kpa-blue)'; btnHist.style.color = '#fff'; }
+                if (btnStock) { btnStock.style.background = 'var(--bg-card)'; btnStock.style.color = 'var(--text-muted)'; }
+                cargarHistorialPiso();
+            } else {
+                if (elStock) elStock.style.display = 'block';
+                if (elHist) elHist.style.display = 'none';
+                if (btnStock) { btnStock.style.background = 'var(--kpa-blue)'; btnStock.style.color = '#fff'; }
+                if (btnHist) { btnHist.style.background = 'var(--bg-card)'; btnHist.style.color = 'var(--text-muted)'; }
+                cargarPiso();
+            }
+        }
+
+        let listaPisoGlobal = [];
+
+        async function cargarPiso() {
+            const tbody = document.getElementById('tablaPisoBody');
+            if (!tbody) return;
+
+            // Filtra solo el material ubicado en PISO
+            listaPisoGlobal = (listaInventarioGlobal || []).filter(item => {
+                const r = String(item.rack || '').toUpperCase();
+                const ubi = String(item.ubicacion_destino || '').toUpperCase();
+                return (r === 'PISO' || ubi.includes('PISO TEMPORAL') || ubi.includes('SUELO')) && !r.includes('LOTE 6') && !ubi.includes('LOTE 6');
+            });
+
+            const totalPzas = listaPisoGlobal.reduce((acc, it) => acc + (parseInt(it.piezas, 10) || 0), 0);
+            const totalTarimas = listaPisoGlobal.length;
+
+            const elPzas = document.getElementById('kpiPiezasPiso');
+            const elTar = document.getElementById('kpiTarimasPiso');
+            if (elPzas) elPzas.textContent = `${totalPzas.toLocaleString('es-MX')} pzas`;
+            if (elTar) elTar.textContent = totalTarimas;
+
+            aplicarFiltrosPiso();
+        }
+
+        function aplicarFiltrosPiso() {
+            const tbody = document.getElementById('tablaPisoBody');
+            if (!tbody) return;
+
+            const texto = (document.getElementById('filtroPiso')?.value || '').trim().toUpperCase();
+
+            const filtrados = listaPisoGlobal.filter(item => {
+                const proy = (item.proyecto || '').toUpperCase();
+                const ubi = (item.ubicacion_destino || '').toUpperCase();
+                const op = (item.personal || item.nombre_operador || '').toUpperCase();
+                return !texto || proy.includes(texto) || ubi.includes(texto) || op.includes(texto);
+            });
+
+            if (filtrados.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">No hay material temporal en piso actualmente.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = '';
+            filtrados.forEach(item => {
+                let fProc = item.fecha_proceso ? String(item.fecha_proceso).split('T')[0] : 'N/A';
+                let fReg = item.fecha_hora ? String(item.fecha_hora).split('T')[0] : 'Reciente';
+
+                let referencia = (item.ubicacion_destino || 'Piso sin nota')
+                    .replace(/RACK\s*PISO,?/gi, '')
+                    .replace(/Nivel:\s*SUELO,?/gi, '')
+                    .replace(/Lado:\s*/gi, '')
+                    .replace(/Pos:\s*1/gi, '')
+                    .trim() || 'Estiba en suelo';
+
+                tbody.innerHTML += `
+                    <tr>
+                        <td><strong style="color: var(--kpa-cyan); font-size: 14px;">${(item.proyecto || 'EXP').toUpperCase()}</strong></td>
+                        <td><strong style="color: var(--warning); font-size: 15px;">${item.piezas || 0} pzas</strong></td>
+                        <td><span style="color: #cbd5e1;"> ${referencia}</span></td>
+                        <td>${item.personal || item.nombre_operador || 'Operador'}</td>
+                        <td>
+                            <div><strong>Reg:</strong> ${fReg}</div>
+                            <small style="color: var(--kpa-green); font-weight: bold;">F. Proceso: ${fProc}</small>
+                        </td>
+                    </tr>
+                `;
+            });
+        }
+
+        let listaHistorialPisoGlobal = [];
+
+        async function cargarHistorialPiso() {
+            if (!listaHistorialGlobal || listaHistorialGlobal.length === 0) {
+                try {
+                    const res = await fetch(`${API_URL}/api/historial`);
+                    if (res.ok) listaHistorialGlobal = await res.json();
+                } catch(e) {}
+            }
+
+            listaHistorialPisoGlobal = (listaHistorialGlobal || []).filter(item => {
+                const orig = (item.ubicacion_origen || '').toUpperCase();
+                const dest = (item.ubicacion_destino || '').toUpperCase();
+                const r = (item.rack || '').toUpperCase();
+                const tocaPiso = orig.includes('PISO') || dest.includes('PISO') || r === 'PISO';
+                const tocaLote6 = orig.includes('LOTE 6') || dest.includes('LOTE 6') || r === 'LOTE 6';
+                return tocaPiso && !tocaLote6;
+            });
+
+            aplicarFiltrosHistorialPiso();
+        }
+
+        function aplicarFiltrosHistorialPiso() {
+            const tbody = document.getElementById('tablaHistorialPisoBody');
+            if (!tbody) return;
+
+            const texto = (document.getElementById('filtroHistorialPiso')?.value || '').trim().toUpperCase();
+
+            const filtrados = listaHistorialPisoGlobal.filter(item => {
+                const proy = (item.tipo_proyecto || item.proyecto || '').toUpperCase();
+                const op = (item.nombre_operador || item.personal || '').toUpperCase();
+                const ubi = (item.ubicacion_destino || item.ubicacion_origen || '').toUpperCase();
+                return !texto || proy.includes(texto) || op.includes(texto) || ubi.includes(texto);
+            });
+
+            if (filtrados.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; color: var(--text-muted);">Sin movimientos registrados en piso temporal.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = '';
+            filtrados.forEach(item => {
+                const esSalida = (item.tipo_movimiento || '').toUpperCase() === 'SALIDA';
+                const botonEliminar = usuarioActual.rol === 'ADMIN'
+                    ? `<button onclick="eliminarMovimiento(${item.id || item.id_movimiento})" class="btn-danger" style="padding: 6px 12px; font-size: 11px; cursor: pointer;">✕ Eliminar</button>`
+                    : `<span style="color: var(--text-muted); font-size: 11px;">Solo lectura</span>`;
+
+                let fechaLegible = item.fecha_hora ? String(item.fecha_hora).split('T')[0] : 'Reciente';
+
+                tbody.innerHTML += `
+                    <tr>
+                        <td>#${item.id || item.id_movimiento || 'KPA'}</td>
+                        <td><strong style="color: var(--kpa-cyan);">${(item.tipo_proyecto || item.proyecto || 'EXP').toUpperCase()}</strong></td>
+                        <td><span style="color: ${esSalida ? 'var(--danger)' : 'var(--kpa-green)'}; font-weight: bold;">${item.tipo_movimiento}</span></td>
+                        <td><strong style="color: var(--warning);">${item.piezas || 0} pzas</strong></td>
+                        <td>${item.nombre_operador || item.personal || 'Operador'}</td>
+                        <td><small style="color: #cbd5e1;">${item.ubicacion_destino || item.ubicacion_origen || 'Piso'}</small></td>
+                        <td>${fechaLegible}</td>
+                        <td>${botonEliminar}</td>
+                    </tr>
+                `;
+            });
+        }
+
+
+
+
+
+
+                            let tarimasDisponiblesSalida = [];
+
+                    function actualizarTarimasDisponiblesSalida() {
+    if (tipoMovimientoSeleccionado !== 'SALIDA') return;
+
+    const select = document.getElementById('selectTarimaSalida');
+    const aviso = document.getElementById('avisoTarimaSalida');
+    
+    // 1. Arma el nombre oficial completo (Ej: EXP00276-REJILLA F)
+    const proyBase = (document.getElementById('proyectoInput')?.value || '').trim().toUpperCase();
+    const compSel = (document.getElementById('selectComponente')?.value || '').trim().toUpperCase();
+    const compOtro = (document.getElementById('inputComponenteOtro')?.value || '').trim().toUpperCase();
+    const componenteElegido = compSel === 'OTRO' ? compOtro : compSel;
+    const proyBuscado = componenteElegido ? `${proyBase}-${componenteElegido}` : proyBase;
+
+    if (!select) return;
+
+    if (!proyBase) {
+        select.innerHTML = '<option value="">-- ESCRIBE PRIMERO EL NÚMERO DE PROYECTO ARRIBA --</option>';
+        aviso.innerHTML = '';
+        return;
+    }
+
+    // 2. Filtra con coincidencia EXACTA (para que no mezcle Rejilla F con Rejilla A ni otros proyectos)
+    tarimasDisponiblesSalida = (listaInventarioGlobal || []).filter(item => {
+        const pItem = (item.proyecto || '').toUpperCase().trim();
+        const pzas = parseInt(item.piezas !== undefined ? item.piezas : item.cantidad, 10) || 0;
+        
+        if (pzas <= 0) return false;
+
+        // Si ya seleccionó el componente, busca únicamente ese material exacto
+        if (componenteElegido) {
+            return pItem === proyBuscado;
+        }
+        // Si aún no elige componente, busca solo los que pertenezcan a ese folio exacto
+        return pItem === proyBase || pItem.startsWith(`${proyBase}-`);
+    });
+
+    if (tarimasDisponiblesSalida.length === 0) {
+        select.innerHTML = `<option value=""> NO HAY STOCK DE ${proyBuscado} EN INVENTARIO</option>`;
+        aviso.innerHTML = `<span style="color: var(--danger);">No existen piezas activas de "${proyBuscado}" en ningún rack ni en piso.</span>`;
+        return;
+    }
+
+    // 3. Ordenar por fecha más antigua (FIFO)
+    tarimasDisponiblesSalida.sort((a, b) => {
+        const fA = new Date(a.fecha_proceso || a.fecha_hora || '9999-12-31').getTime();
+        const fB = new Date(b.fecha_proceso || b.fecha_hora || '9999-12-31').getTime();
+        return fA - fB;
+    });
+
+    select.innerHTML = '<option value="">-- SELECCIONA QUÉ TARIMA RETIRAR --</option>';
+
+    tarimasDisponiblesSalida.forEach((t, index) => {
+        const ubi = (t.ubicacion_destino || t.rack || 'UBICACIÓN').replace(/RACK\s*R/gi, 'RACK ');
+        const pzas = t.piezas || 0;
+        const fProc = t.fecha_proceso ? String(t.fecha_proceso).split('T')[0] : 'S/F';
+
+        if (index === 0) {
+            select.innerHTML += `<option value="${index}"> [RECOMENDADA - MÁS ANTIGUA] ${ubi} | ${pzas} pzas | F. Proceso: ${fProc}</option>`;
+        } else {
+            select.innerHTML += `<option value="${index}"> ${ubi} | ${pzas} pzas | F. Proceso: ${fProc}</option>`;
+        }
+    });
+
+    aviso.innerHTML = `<span style="color: var(--kpa-green);">Se encontraron ${tarimasDisponiblesSalida.length} tarima(s) con existencia de "${proyBuscado}".</span>`;
+}
+
+                    function seleccionarTarimaSalida(indexStr) {
+                        if (indexStr === '') return;
+                        const index = parseInt(indexStr, 10);
+                        const tarima = tarimasDisponiblesSalida[index];
+                        if (!tarima) return;
+
+                        // Rellena los datos de origen de forma automática y oculta
+                        const selectProcedencia = document.getElementById('origenProcedencia');
+                        const inputRackOrigen = document.getElementById('rackOrigen');
+                        const inputNivelOrigen = document.getElementById('nivelOrigen');
+                        const inputLadoOrigen = document.getElementById('ladoOrigen');
+
+                        const ubi = (tarima.ubicacion_destino || '').toUpperCase();
+                        const rRaw = (tarima.rack || '').toUpperCase();
+
+                        if (rRaw === 'PISO' || ubi.includes('PISO')) {
+                            if (selectProcedencia) selectProcedencia.value = 'PISO';
+                        } else if (rRaw === 'LOTE 6' || ubi.includes('LOTE 6')) {
+                            if (selectProcedencia) selectProcedencia.value = 'LOTE 6';
+                        } else {
+                            if (selectProcedencia) selectProcedencia.value = 'OTRO RACK WIP';
+                            
+                            // Extrae número de rack si está disponible
+                            const matchR = ubi.match(/RACK\s*([0-9]+)/i);
+                            if (matchR && inputRackOrigen) inputRackOrigen.value = matchR[1];
+
+                            const matchN = ubi.match(/Nivel:?\s*([0-9]+)/i);
+                            if (matchN && inputNivelOrigen) inputNivelOrigen.value = matchN[1];
+
+                            if (inputLadoOrigen) {
+                                inputLadoOrigen.value = ubi.includes('DER') ? 'DERECHO' : 'IZQUIERDO';
+                            }
+                        }
+
+                        const aviso = document.getElementById('avisoTarimaSalida');
+                        if (index === 0) {
+                            aviso.innerHTML = `<span style="color: var(--kpa-cyan);"> Has seleccionado la tarima recomendada . Disponibles: ${tarima.piezas} pzas.</span>`;
+                        } else {
+                            aviso.innerHTML = `<span style="color: var(--warning);"> Seleccionaste una tarima más reciente. Disponibles: ${tarima.piezas} pzas.</span>`;
+                        }
+                    }
+
+                    // Conectar al buscador de proyecto para que actualice la lista de tarimas al escribir
+                    const originalBuscarSugerencias = window.buscarSugerencias;
+                    window.buscarSugerencias = function(val) {
+                        if (typeof originalBuscarSugerencias === 'function') originalBuscarSugerencias(val);
+                        actualizarTarimasDisponiblesSalida();
+                    };
+
+    </script>
+</body>
+</html>

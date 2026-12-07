@@ -1,0 +1,658 @@
+/**
+ 
+ * KPA PACKAGING & HANDLING SOLUTIONS - BACKEND ARCHITECTURE (NODE.JS & EXPRESS)
+ * Versión Final 11.0.0 - Soporte para Fecha de Proceso y Control de Racks
+ 
+ */ 
+const express = require('express');
+const mysql = require('mysql2');
+const cors = require('cors');
+
+const app = express();
+app.use(express.json());
+app.use(cors());
+
+app.use(express.static(__dirname));
+const dbConfig = {
+    host: 'blrlso7apd6u8ura9jhp-mysql.services.clever-cloud.com',
+    user: 'ud8kufsf7k8ovhp8',
+    password: 'fujMvI1T9ZBMUjQ8TPTC',
+    database: 'blrlso7apd6u8ura9jhp',
+    port: 3306,
+    ssl: { rejectUnauthorized: false },
+    connectTimeout: 20000,
+    waitForConnections: true,
+    connectionLimit: 2,
+    queueLimit: 0
+};
+
+
+app.get('/', (req, res) => {
+    res.sendFile(__dirname + '/index.html');
+});
+
+// Usamos un pool en lugar de una conexión única para evitar fugas de memoria RAM
+const db = mysql.createPool(dbConfig);
+let estaConectado = true;
+
+// Verificamos la conexión inicial del pool
+db.getConnection((err, connection) => {
+    if (err) {
+        estaConectado = false;
+        console.error(' [KPA Base de Datos]: Error al conectar con Clever Cloud:', err.message);
+    } else {
+        estaConectado = true;
+        console.log(' [KPA Base de Datos]: Conectado exitosamente con Clever Cloud (Pool activo).');
+        connection.release();
+    }
+});
+// Agrega la columna 'pin' a operadores si no existe
+db.query("ALTER TABLE operadores ADD COLUMN pin VARCHAR(50)", (err) => {
+    if (err && err.code !== 'ER_DUP_FIELDNAME') {
+        console.log("Nota columna pin:", err.message);
+    } else {
+        console.log(" [KPA BD]: Columna 'pin' verificada y lista en Clever Cloud.");
+    }
+});
+db.query("ALTER TABLE operadores ADD COLUMN last_seen DATETIME NULL", (err) => {
+    if (err && err.code !== 'ER_DUP_FIELDNAME') console.log("Nota last_seen:", err.message);
+    else console.log(" [KPA BD]: Columna 'last_seen' verificada.");
+});
+
+// Endpoints de la API
+app.get('/api/proyecto/:query', (req, res) => {
+    const termino = req.params.query.toUpperCase();
+    const querySQL = "SELECT DISTINCT id_proyecto, nombre_producto FROM inventario_kpa WHERE id_proyecto LIKE ? OR nombre_producto LIKE ? LIMIT 15";
+
+    if (!estaConectado || !db) {
+        return res.json([{ id_proyecto: termino, nombre_producto: "MATERIAL WIP KPA" }]);
+    }
+
+    db.query(querySQL, [`%${termino}%`, `%${termino}%`], (err, resultados) => {
+        if (err || !resultados || resultados.length === 0) {
+            return res.json([{ id_proyecto: termino, nombre_producto: "MATERIAL WIP KPA" }]);
+        }
+        res.json(resultados);
+    });
+});
+
+
+
+
+app.get('/api/materiales', (req, res) => {
+    try {
+        if (!estaConectado || !db) {
+            console.error("Base de datos no conectada en /api/materiales");
+            return res.json([]);
+        }
+
+        const sql = `SELECT * FROM movimientos ORDER BY fecha_hora ASC, 1 ASC`;
+
+        db.query(sql, (err, filas) => {
+            if (err) {
+                console.error("Error al consultar movimientos:", err.message);
+                return res.json([]);
+            }
+
+            if (!filas || filas.length === 0) return res.json([]);
+
+            // Función para armar una coordenada única estándar
+            // Ej: "EXP0001__RACK 1__N1__IZQUIERDO__POS 1"
+            const generarClaveUbicacion = (proy, rackVal, nivelVal, ladoVal, posVal, textoUbicacion) => {
+                let r = 'SIN_RACK', n = '1', l = 'GENERAL', p = '1';
+
+                if (textoUbicacion) {
+                    const matchR = textoUbicacion.match(/RACK\s*([0-9A-Z]+)/i);
+                    const matchN = textoUbicacion.match(/Nivel:?\s*([0-9A-Z]+)/i);
+                    const matchL = textoUbicacion.match(/Lado:?\s*([0-9A-Z]+)/i);
+                    const matchP = textoUbicacion.match(/Pos:?\s*([0-9A-Z]+)/i);
+
+                    if (matchR) r = matchR[1].toUpperCase().replace('RACK', '').replace('R', '').trim();
+                    if (matchN) n = matchN[1].toUpperCase().replace('NIVEL', '').replace('N', '').trim();
+                    if (matchL) l = matchL[1].toUpperCase().trim();
+                    if (matchP) p = matchP[1].toUpperCase().trim();
+                }
+
+                if (rackVal && rackVal !== 'N/A') r = rackVal.toString().toUpperCase().replace('RACK', '').replace('R', '').trim();
+                if (nivelVal && nivelVal !== 'N/A') n = nivelVal.toString().toUpperCase().replace('NIVEL', '').replace('N', '').trim();
+                if (ladoVal && ladoVal !== 'N/A') l = ladoVal.toString().toUpperCase().trim();
+                if (posVal && posVal !== 'N/A') p = posVal.toString().toUpperCase().trim();
+
+                return `${proy}__RACK ${r}__NIVEL ${n}__${l}__POS ${p}`;
+            };
+            const inventarioMap = {};
+
+            filas.forEach(item => {
+                const proy = (item.proyecto || item.codigo_material || item.material || 'GENERAL').toUpperCase().trim();
+                const tipo = (item.tipo_movimiento || 'ENTRADA').toUpperCase().trim();
+                const cant = parseInt(item.piezas !== undefined ? item.piezas : (item.cantidad || 0), 10) || 0;
+
+                if (tipo === 'ENTRADA') {
+                    const clave = generarClaveUbicacion(proy, item.rack, item.nivel, item.lado, item.posicion, item.ubicacion_destino);
+
+                    if (!inventarioMap[clave]) {
+                        inventarioMap[clave] = {
+                            id: item.id || item.id_movimiento || 0,
+                            proyecto: proy,
+                            piezas: 0,
+                            rack: (item.rack && item.rack !== 'N/A') ? item.rack : 'N/A',
+                            ubicacion_destino: item.ubicacion_destino || 'N/A',
+                            personal: item.nombre_operador || item.personal || item.operador || 'OPERADOR KPA',
+                            fecha_hora: item.fecha_hora || 'Reciente',
+                            fecha_proceso: item.fecha_proceso || ''
+                        };
+                    }
+
+                    inventarioMap[clave].piezas += cant;
+                    inventarioMap[clave].ubicacion_destino = item.ubicacion_destino || inventarioMap[clave].ubicacion_destino;
+                    if (item.fecha_proceso) inventarioMap[clave].fecha_proceso = item.fecha_proceso;
+                    inventarioMap[clave].fecha_hora = item.fecha_hora || inventarioMap[clave].fecha_hora;
+                    inventarioMap[clave].personal = item.nombre_operador || item.personal || inventarioMap[clave].personal;
+
+                } else if (tipo === 'SALIDA') {
+                    // Busca la coordenada exacta de origen de donde se retiró
+                    const claveOrigen = generarClaveUbicacion(proy, null, null, null, null, item.ubicacion_origen);
+
+                    if (inventarioMap[claveOrigen]) {
+                        inventarioMap[claveOrigen].piezas -= cant;
+                        inventarioMap[claveOrigen].fecha_hora = item.fecha_hora || inventarioMap[claveOrigen].fecha_hora;
+                    } else {
+                        // Respaldo inteligente: si la coordenada no coincide al 100%, resta del primer hueco de ese proyecto que tenga piezas
+                        for (let k in inventarioMap) {
+                            if (k.startsWith(`${proy}__`) && inventarioMap[k].piezas >= cant) {
+                                inventarioMap[k].piezas -= cant;
+                                break;
+                            }
+                        }
+                    }
+
+                } else if (tipo === 'REUBICACION') {
+                    const claveOrigen = generarClaveUbicacion(proy, null, null, null, null, item.ubicacion_origen);
+                    const claveDestino = generarClaveUbicacion(proy, item.rack, item.nivel, item.lado, item.posicion, item.ubicacion_destino);
+
+                    if (inventarioMap[claveOrigen]) {
+                        inventarioMap[claveOrigen].piezas -= cant;
+                    }
+
+                    if (!inventarioMap[claveDestino]) {
+                        inventarioMap[claveDestino] = {
+                            id: item.id || item.id_movimiento || 0,
+                            proyecto: proy,
+                            piezas: 0,
+                            rack: (item.rack && item.rack !== 'N/A') ? item.rack : 'N/A',
+                            ubicacion_destino: item.ubicacion_destino || 'N/A',
+                            personal: item.nombre_operador || item.personal || 'OPERADOR KPA',
+                            fecha_hora: item.fecha_hora || 'Reciente',
+                            fecha_proceso: item.fecha_proceso || ''
+                        };
+                    }
+                    inventarioMap[claveDestino].piezas += cant;
+                    inventarioMap[claveDestino].ubicacion_destino = item.ubicacion_destino;
+                }
+            });
+
+            // Solo mostramos las ubicaciones físicas que tengan piezas > 0
+            let listaActiva = Object.values(inventarioMap).filter(item => item.piezas > 0);
+
+            // Búsqueda por texto si el usuario escribe en el input
+            const proyectoFiltro = req.query.proyecto ? req.query.proyecto.trim().toUpperCase() : null;
+            if (proyectoFiltro) {
+                listaActiva = listaActiva.filter(item => item.proyecto.includes(proyectoFiltro));
+            }
+
+            listaActiva.sort((a, b) => new Date(b.fecha_hora) - new Date(a.fecha_hora));
+            res.json(listaActiva);
+        });
+    } catch (error) {
+        console.error("Excepción crítica en /api/materiales:", error);
+        res.json([]);
+    }
+});
+
+function enviarRespuestaMateriales(filas, res) {
+    const listaActiva = filas.map(item => {
+        if (!item) return null;
+        return {
+            id: item.id,
+            proyecto: item.proyecto || item.codigo_material || item.material || 'GENERAL',
+            tipo_movimiento: item.tipo_movimiento || item.tipo || 'ENTRADA',
+            piezas: item.piezas !== undefined ? item.piezas : (item.cantidad || 0),
+            rack: item.rack && item.rack !== 'N/A' ? item.rack : (item.rack_destino || 'N/A'),
+            ubicacion_destino: item.ubicacion_destino || item.ubicacion || 'N/A',
+            personal: item.nombre_operador || item.personal || item.operador || 'OPERADOR',
+            fecha_hora: item.fecha_hora || item.fecha_proceso || 'Reciente',
+            fecha_proceso: item.fecha_proceso || item.fecha_hora || ''
+        };
+    }).filter(Boolean);
+
+    res.json(listaActiva);
+}
+app.get('/api/historial', (req, res) => {
+    const sql = `SELECT * FROM movimientos ORDER BY fecha_hora DESC LIMIT 50`;
+    if (!estaConectado || !db) return res.json([]);
+    
+    db.query(sql, (err, filas) => {
+        if (err) return res.json([]);
+        res.json(filas.map(item => {
+            const operadorDinamico = item.nombre_operador && item.nombre_operador.trim() !== '' 
+                ? item.nombre_operador 
+                : 'OPERADOR GENERAL';
+            return {
+                ...item,
+                operador: operadorDinamico,
+                personal: operadorDinamico,
+                nombre_operador: operadorDinamico
+            };
+        }));
+    });
+});
+
+// Registro de movimientos con sanitización limpia (Paso 1) y seguridad
+app.post('/api/movimientos', (req, res) => {
+    if (!db) {
+        return res.status(500).json({ success: false, error: 'Base de datos no conectada' });
+    }
+
+    const data = req.body || {};
+    const tipoMov = (data.tipo_movimiento || 'REGISTRO').toUpperCase();
+
+    // 1. VALIDACIÓN DE SEGURIDAD (Solo si viene un id_material explícito)
+    const validarExistencia = (callback) => {
+        if ((tipoMov === 'SALIDA' || tipoMov === 'REUBICACION') && (data.id_material || data.idMaterial)) {
+            const idMatQuery = data.id_material || data.idMaterial;
+            const sqlCheck = `SELECT tipo_movimiento FROM movimientos WHERE id_material = ? ORDER BY fecha_hora DESC LIMIT 1`;
+            db.query(sqlCheck, [idMatQuery], (err, filas) => {
+                if (err || filas.length === 0) {
+                    return res.status(400).json({ success: false, error: 'Error: El material no existe en el inventario activo.' });
+                }
+                const ultimoMov = filas[0];
+                if (ultimoMov.tipo_movimiento && ultimoMov.tipo_movimiento.toUpperCase() === 'SALIDA') {
+                    return res.status(400).json({ success: false, error: 'Operación denegada: Este material ya fue dado de salida anteriormente.' });
+                }
+                callback();
+            });
+        } else {
+            // El candado principal por Proyecto y Rack ya lo ejecuta el frontend
+            callback();
+        }
+    };
+
+    validarExistencia(() => {
+                // 2. ORIGEN: Limpieza de "R" y "N"
+        const procedenciaOrVal = (data.procedencia_origen || data.origen || 'PRODUCCIÓN').toUpperCase();
+        let ubicacionOrigenVal = '';
+        
+        const rackOrigenRaw = (data.rack_origen || 'N/A').toString().toUpperCase().trim();
+        const nivelOrigenRaw = (data.nivel_origen || 'N/A').toString().trim();
+
+        if (rackOrigenRaw === 'PISO' || rackOrigenRaw === 'LOTE 6') {
+            ubicacionOrigenVal = `Procedencia: ${rackOrigenRaw}`;
+        } else if (rackOrigenRaw !== 'N/A' && rackOrigenRaw !== '') {
+            const rackOrigenLimpio = rackOrigenRaw.replace(/^RACK\s*/i, '').replace(/^R/i, '').trim();
+            const nivelOrigenLimpio = nivelOrigenRaw.replace(/^NIVEL\s*/i, '').replace(/^N/i, '').trim() || '1';
+            const ladoOrigen = data.lado_origen || 'IZQUIERDO';
+            const posOrigen = data.apilado_origen || '1';
+            ubicacionOrigenVal = `Retirado de: RACK ${rackOrigenLimpio}, Nivel: ${nivelOrigenLimpio}, Lado: ${ladoOrigen}, Pos: ${posOrigen}`;
+        } else {
+            ubicacionOrigenVal = `Procedencia: ${procedenciaOrVal}`;
+        }
+
+                // 3. DESTINO: Limpieza y blindaje para PISO y LOTE 6
+        const rackDestinoRaw = (data.rack_destino || data.rackDestino || data.rack || 'N/A').toString().toUpperCase().trim();
+        let rackDestinoFinal = rackDestinoRaw;
+        let nivelDestinoFinal = (data.nivel_destino || data.nivelDestino || data.nivel || '1').toString().replace(/^NIVEL\s*/i, '').replace(/^N/i, '').trim();
+        let ladoDestinoFinal = data.lado_destino || data.ladoDestino || data.lado || 'IZQUIERDO';
+        let posDestinoFinal = data.apilado || data.posicion || data.pos || '1';
+
+        let ubicacionDestinoVal = '';
+        
+        if (tipoMov === 'SALIDA') {
+            ubicacionDestinoVal = `Destino Externo: ${rackDestinoRaw}`;
+            rackDestinoFinal = 'N/A'; 
+            nivelDestinoFinal = 'N/A';
+            ladoDestinoFinal = 'N/A';
+            posDestinoFinal = '1';
+        } else if (rackDestinoRaw === 'PISO' || rackDestinoRaw === 'LOTE 6') {
+            // MAGIA: Guardamos 'PISO' o 'LOTE 6' exacto en la columna rack
+            ubicacionDestinoVal = `${rackDestinoRaw} - Ref: ${data.lado || 'Estiba en suelo'}`;
+            rackDestinoFinal = rackDestinoRaw;
+            nivelDestinoFinal = 'SUELO';
+            ladoDestinoFinal = 'SUELO';
+            posDestinoFinal = '1';
+        } else if (rackDestinoRaw !== 'N/A' && rackDestinoRaw !== '') {
+            const rackLimpio = rackDestinoRaw.replace(/^RACK\s*/i, '').replace(/^R/i, '').trim();
+            rackDestinoFinal = rackLimpio;
+            ubicacionDestinoVal = `RACK ${rackLimpio}, Nivel: ${nivelDestinoFinal}, Lado: ${ladoDestinoFinal}, Pos: ${posDestinoFinal}`;
+        } else {
+            ubicacionDestinoVal = data.ubicacion_destino || 'N/A';
+        }
+
+        const nombreOperadorVal = data.nombre_operador || data.operador || data.usuario || data.personal || 'OPERADOR GENERAL';
+        const idOperadorVal = data.id_operador || data.idOperador || 1;
+        const idMaterialVal = data.id_material || data.idMaterial || null;
+
+        let fechaProcesoVal = data.fecha_proceso;
+        if (!fechaProcesoVal || fechaProcesoVal.includes('1111') || fechaProcesoVal.length < 8) {
+            fechaProcesoVal = null;
+        }
+
+
+        // ============ VALIDACIÓN DE RACK OCUPADO ============
+const validarRackOcupado = (cb) => {
+    if (tipoMov !== 'ENTRADA') return cb();
+    if (rackDestinoRaw === 'PISO' || rackDestinoRaw === 'LOTE 6') return cb();
+
+    const rackLimpio = rackDestinoRaw.replace(/^RACK\s*/i, '').replace(/^R\s*/i, '').trim();
+    const nivelLimpio = String(nivelDestinoFinal).trim();
+    const ladoLimpio = String(ladoDestinoFinal || '').toUpperCase().trim();
+    const ladoBusqueda = ladoLimpio.includes('IZQ') ? '%IZQ%'
+                      : ladoLimpio.includes('DER') ? '%DER%'
+                      : ladoLimpio.includes('AMBOS') ? '%AMBOS%'
+                      : `%${ladoLimpio}%`;
+
+    const sqlCheck = `
+        SELECT COUNT(*) AS ocupados
+        FROM movimientos
+        WHERE tipo_movimiento IN ('ENTRADA','REUBICACION')
+          AND rack = ?
+          AND nivel = ?
+          AND (UPPER(lado) LIKE ? OR UPPER(lado) LIKE '%AMBOS%' OR UPPER(lado) LIKE '%MANGA%')
+    `;
+
+    db.query(sqlCheck, [rackLimpio, nivelLimpio, ladoBusqueda], (err, filas) => {
+        if (err) {
+            console.error("Error validando rack ocupado:", err.message);
+            return cb();
+        }
+        const ocupados = (filas && filas[0] && filas[0].ocupados) || 0;
+        if (ocupados > 0 && !data.confirmar_rack_ocupado) {
+            return res.status(409).json({
+                success: false,
+                error: 'RACK_OCUPADO',
+                detalle: `El Rack ${rackLimpio}, Nivel ${nivelLimpio}, Lado ${ladoLimpio} ya tiene ${ocupados} tarima(s) registrada(s).`,
+                rack: rackLimpio, nivel: nivelLimpio, lado: ladoLimpio, ocupados
+            });
+        }
+        cb();
+    });
+};
+
+        const sqlInsert = `
+            INSERT INTO movimientos 
+            (id_material, id_operador, tipo_movimiento, proyecto, piezas, fecha_proceso, ubicacion_origen, ubicacion_destino, rack, nivel, lado, posicion, nombre_operador) 
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `;
+        
+
+                     validarRackOcupado(() => {
+                    db.query(sqlInsert, [
+                        idMaterialVal,
+                        idOperadorVal,
+                        tipoMov,
+                        data.proyecto ? data.proyecto.toUpperCase().trim() : 'GENERAL',
+                        data.piezas || 0,
+                        fechaProcesoVal,
+                        ubicacionOrigenVal,
+                        ubicacionDestinoVal,
+                        rackDestinoFinal,
+                        nivelDestinoFinal,
+                        ladoDestinoFinal,
+                        posDestinoFinal,
+                        nombreOperadorVal
+                    ], (err, resultado) => {
+                        if (err) {
+                            console.error("Error al insertar en BD:", err.message);
+                            return res.status(500).json({ success: false, error: err.message });
+                        }
+                        res.json({ success: true, id: resultado.insertId });
+                    });
+                });
+    });
+});
+
+app.get('/api/personal', (req, res) => {
+    const operadoresCompletos = [
+        { id_operador: 1, rol: 'ADMIN', nombre: 'ALEXIS GARCIA', turno: 'MATUTINO' },
+        { id_operador: 2, rol: 'ADMIN', nombre: 'LIZETH FRANCO', turno: 'MATUTINO' },
+        { id_operador: 3, rol: 'MONTACARGUISTA', nombre: 'CRISTIAN RAMIREZ', turno: 'MATUTINO' },
+        { id_operador: 4, rol: 'MONTACARGUISTA', nombre: 'MARCOS BASILIO', turno: 'MATUTINO' },
+        { id_operador: 5, rol: 'MONTACARGUISTA', nombre: 'PABLO MENDOZA', turno: 'MATUTINO' },
+        { id_operador: 6, rol: 'MONTACARGUISTA', nombre: 'ISABEL BALDERAS', turno: 'MATUTINO' },
+        { id_operador: 7, rol: 'MONTACARGUISTA', nombre: 'JOAQUIN SUAREZ', turno: 'MATUTINO' },
+        { id_operador: 8, rol: 'MONTACARGUISTA', nombre: 'JUAN SANCHEZ', turno: 'MATUTINO' },
+        { id_operador: 9, rol: 'MONTACARGUISTA', nombre: 'RICARDO MORENO', turno: 'MATUTINO' },
+        { id_operador: 10, rol: 'LIDER', nombre: 'JOEL RIVERA', turno: 'MATUTINO' },
+        { id_operador: 11, rol: 'LIDER', nombre: 'CAROLINA ROMERO', turno: 'MATUTINO' },
+        { id_operador: 12, rol: 'LIDER', nombre: 'MAGDALENA ROMERO', turno: 'MATUTINO' },
+        { id_operador: 13, rol: 'LIDER', nombre: 'KAREN AGUILLON', turno: 'MATUTINO' }
+    ];
+
+    const sqlPers = "SELECT * FROM operadores";
+    
+    if (!estaConectado || !db) {
+        return res.json(operadoresCompletos);
+    }
+
+    db.query(sqlPers, (error, filas) => {
+        if (error || !filas || filas.length === 0) {
+            return res.json(operadoresCompletos);
+        }
+        
+        const operadoresMapeados = filas.map(op => ({
+    id_operador: op.id_operador || op.id || 1,
+    rol: (op.rol || op.tipo || 'MONTACARGUISTA').toUpperCase(),
+    nombre: (op.nombre || op.nombre_operador || 'OPERADOR').toUpperCase(),
+    turno: op.turno || 'MATUTINO',
+    pin: op.pin || op.password || '',
+    last_seen: op.last_seen || null
+}));
+
+        res.json(operadoresMapeados.length > 0 ? operadoresMapeados : operadoresCompletos);
+    });
+});
+
+
+    // Heartbeat: el frontend lo llama cada 45s
+app.post('/api/personal/heartbeat', (req, res) => {
+    if (!db) return res.json({ ok: false });
+    const nombre = (req.body?.nombre || '').toUpperCase().trim();
+    if (!nombre) return res.json({ ok: false });
+        db.query("UPDATE operadores SET last_seen = NOW() WHERE UPPER(nombre) LIKE ?", [`%${nombre}%`], (err) => {
+                    if (err) console.error("heartbeat error:", err.message);
+        res.json({ ok: !err });
+    });
+});
+
+
+// Lista de en línea: quienes pingearon en los últimos 2 minutos
+app.get('/api/personal/online', (req, res) => {
+    if (!db) return res.json([]);
+    const sql = `
+        SELECT id_operador AS id, UPPER(TRIM(nombre)) AS nombre, rol, turno, last_seen
+        FROM operadores
+        WHERE last_seen IS NOT NULL
+          AND last_seen >= (NOW() - INTERVAL 2 MINUTE)
+        ORDER BY last_seen DESC
+    `;
+    db.query(sql, (err, filas) => {
+        if (err) return res.json([]);
+        res.json(filas || []);
+    });
+});
+
+app.post('/api/personal', (req, res) => {
+    if (!db) return res.status(500).json({ error: 'Base de datos no conectada' });
+
+    const { rol, nombre, turno, pin } = req.body || {};
+    if (!nombre || !rol) {
+        return res.status(400).json({ error: 'Faltan datos obligatorios (nombre o rol)' });
+    }
+
+    const nombreLimpio = nombre.toUpperCase().trim();
+    
+    // 1. Normaliza el rol para que no truene si la BD espera 'ADMIN'
+    let rolLimpio = rol.toUpperCase().trim();
+    if (rolLimpio.includes('ADMIN')) rolLimpio = 'ADMIN';
+    else if (rolLimpio.includes('LIDER')) rolLimpio = 'LIDER';
+    else if (rolLimpio.includes('MONTA')) rolLimpio = 'MONTACARGUISTA';
+
+    // 2. Normaliza el turno a palabra corta ('MATUTINO') para que no desborde la columna
+    const turnoStr = (turno || '').toUpperCase();
+    const turnoLimpio = turnoStr.includes('2') || turnoStr.includes('VESP') ? 'VESPERTINO'
+                      : turnoStr.includes('3') || turnoStr.includes('NOCT') ? 'NOCTURNO'
+                      : 'MATUTINO';
+
+    // Si viene un pin, lo usamos. Si no viene, usamos el nombre como respaldo (NO el apellido).
+    const pinLimpio = (pin && pin.trim() !== '') ? String(pin).trim().toUpperCase() : nombreLimpio;
+
+    // 3. Inspecciona las columnas reales de la tabla 'operadores' en Clever Cloud
+    db.query("DESCRIBE operadores", (errDesc, cols) => {
+        if (errDesc || !cols || cols.length === 0) {
+            console.error("Error al inspeccionar operadores:", errDesc?.message);
+            // Intento directo si falla el describe
+            const sql = "INSERT INTO operadores (nombre, rol, turno, pin) VALUES (?, ?, ?, ?)";
+            return db.query(sql, [nombreLimpio, rolLimpio, turnoLimpio, pinLimpio], (e, r) => {
+                if (e) return res.status(500).json({ error: e.message });
+                res.json({ success: true, id: r.insertId, pin: pinLimpio });
+            });
+        }
+
+        const colMap = {};
+        cols.forEach(c => colMap[c.Field.toLowerCase()] = c.Field);
+
+        const campos = [];
+        const valores = [];
+
+                // Columna de Nombre (detecta si es 'nombre' o 'nombre_operador')
+        if (colMap['nombre']) { campos.push(colMap['nombre']); valores.push(nombreLimpio); }
+        else if (colMap['nombre_operador']) { campos.push(colMap['nombre_operador']); valores.push(nombreLimpio); }
+
+        // Columna de Rol (detecta si es 'rol' o 'tipo')
+        if (colMap['rol']) { campos.push(colMap['rol']); valores.push(rolLimpio); }
+        else if (colMap['tipo']) { campos.push(colMap['tipo']); valores.push(rolLimpio); }
+
+        // Columna de Turno
+        if (colMap['turno']) { campos.push(colMap['turno']); valores.push(turnoLimpio); }
+
+        let columnaPin = 'pin';
+        if (colMap['pin']) columnaPin = colMap['pin'];
+        else if (colMap['password']) columnaPin = colMap['password'];
+        else if (colMap['clave']) columnaPin = colMap['clave'];
+        else if (colMap['pin_acceso']) columnaPin = colMap['pin_acceso'];
+        else if (colMap['pass']) columnaPin = colMap['pass'];
+        
+        campos.push(columnaPin); 
+        valores.push(pinLimpio);
+
+        // Verifica si la llave primaria tiene o no AUTO_INCREMENT
+        const colId = colMap['id_operador'] || colMap['id'];
+        const idColObj = cols.find(c => c.Field.toLowerCase() === 'id_operador' || c.Field.toLowerCase() === 'id');
+        const esAutoInc = idColObj && (idColObj.Extra || '').toLowerCase().includes('auto_increment');
+
+        const ejecutarInsercion = (camposFinales, valoresFinales) => {
+            const placeholders = camposFinales.map(() => '?').join(', ');
+            const sqlInsert = `INSERT INTO operadores (${camposFinales.join(', ')}) VALUES (${placeholders})`;
+            db.query(sqlInsert, valoresFinales, (errInsert, resInsert) => {
+                if (errInsert) {
+                    console.error("Error al registrar operador en BD:", errInsert.message);
+                    return res.status(500).json({ error: errInsert.message });
+                }
+                res.json({ success: true, id: resInsert.insertId, pin: pinLimpio });
+            });
+        };
+
+        if (colId && !esAutoInc) {
+            // Si la tabla no tiene autoincrement, calcula el siguiente ID manualmente
+            db.query(`SELECT COALESCE(MAX(${colId}), 0) + 1 AS siguienteId FROM operadores`, (errMax, filasMax) => {
+                const nextId = (filasMax && filasMax[0] && filasMax[0].siguienteId) ? filasMax[0].siguienteId : 100;
+                campos.unshift(colId);
+                valores.unshift(nextId);
+                ejecutarInsercion(campos, valores);
+            });
+        } else {
+            ejecutarInsercion(campos, valores);
+        }
+    });
+});
+
+
+app.delete('/api/personal/:id', (req, res) => {
+    if (!db) return res.status(500).json({ error: 'Base de datos no conectada' });
+
+    const id = req.params.id;
+
+    // 1. Intenta borrar por id_operador
+    db.query("DELETE FROM operadores WHERE id_operador = ?", [id], (err1, res1) => {
+        if (!err1 && res1 && res1.affectedRows > 0) {
+            return res.json({ success: true, message: `Operador #${id} eliminado` });
+        }
+
+        // 2. Si no encontró o la columna se llama 'id', prueba por id
+        db.query("DELETE FROM operadores WHERE id = ?", [id], (err2, res2) => {
+            if (!err2 && res2 && res2.affectedRows > 0) {
+                return res.json({ success: true, message: `Operador #${id} eliminado` });
+            }
+
+            const detalleError = err1?.message || err2?.message || 'No se encontró el operador en la base de datos';
+            console.error("Error al eliminar operador:", detalleError);
+            return res.status(500).json({ error: detalleError });
+        });
+    });
+});
+
+
+app.delete('/api/movimientos/:id', (req, res) => {
+    if (!db) return res.status(500).json({ error: 'Base de datos no conectada' });
+
+    const id = req.params.id;
+
+    // 1. Intenta borrar por id_movimiento
+    db.query("DELETE FROM movimientos WHERE id_movimiento = ?", [id], (err1, res1) => {
+        if (!err1 && res1 && res1.affectedRows > 0) {
+            return res.json({ success: true, message: `Movimiento #${id} eliminado` });
+        }
+
+        // 2. Si no encontró o la columna se llama 'id', prueba por id
+        db.query("DELETE FROM movimientos WHERE id = ?", [id], (err2, res2) => {
+            if (!err2 && res2 && res2.affectedRows > 0) {
+                return res.json({ success: true, message: `Movimiento #${id} eliminado` });
+            }
+
+            // Si hubo un error real de MySQL, lo imprime y lo manda al cliente
+            const detalleError = err1?.message || err2?.message || 'No se encontró el ID en la tabla';
+            console.error("Error al eliminar movimiento:", detalleError);
+            return res.status(500).json({ error: detalleError });
+        });
+    });
+});
+// Carga el catálogo limpio desde el archivo JSON
+
+const CATALOGO_MASTER_KPA = require('./proyectosMaster.json');
+
+app.get('/api/sugerencias', (req, res) => {
+    const q = (req.query.q || '').toUpperCase().trim();
+    if (!q || q.length < 1) return res.json([]);
+
+    const qNum = q.replace(/^EXP0*/i, '').trim();
+
+    const filtrados = CATALOGO_MASTER_KPA.filter(item => {
+        const idSinEXP = (item.id || '').replace(/^EXP0*/i, '');
+        return (item.id && item.id.toUpperCase().includes(q)) || 
+               (item.desc && item.desc.toUpperCase().includes(q)) || 
+               (item.comp && item.comp.toUpperCase().includes(q)) ||
+               (qNum && idSinEXP.includes(qNum));
+    });
+
+    const respuesta = filtrados.slice(0, 10).map(item => ({
+        id: item.id,
+        id_proyecto: item.id,
+        desc: item.desc,
+        nombre_producto: `${item.desc} [${item.comp}]`
+    }));
+    
+    res.json(respuesta);
+});
+const PUERTO = process.env.PORT || 3000;
+app.listen(PUERTO, () => {
+    console.log(` KPA BACKEND v11.0 CORRIENDO EN PUERTO: ${PUERTO}`);
+});
