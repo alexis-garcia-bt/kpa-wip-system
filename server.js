@@ -72,6 +72,23 @@ db.query("ALTER TABLE operadores ADD COLUMN last_seen DATETIME NULL", (err) => {
     if (err && err.code !== 'ER_DUP_FIELDNAME') console.log("Nota last_seen:", err.message);
     else console.log(" [KPA BD]: Columna 'last_seen' verificada.");
 });
+// Rol PRODUCCION: si la columna 'rol' es ENUM y no lo incluye, se agrega al arranque
+db.query(
+    "SELECT COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'operadores' AND COLUMN_NAME = 'rol'",
+    (err, filas) => {
+        if (err || !filas || !filas.length) return console.log("Nota rol PRODUCCION:", err ? err.message : 'columna rol no encontrada');
+        const tipo = String(filas[0].COLUMN_TYPE || '');
+        if (!/^enum\(/i.test(tipo)) return console.log(` [KPA BD]: Columna 'rol' es ${tipo}, acepta PRODUCCION sin cambios.`);
+        if (/'PRODUCCION'/i.test(tipo)) return console.log(" [KPA BD]: ENUM 'rol' ya incluye PRODUCCION.");
+        const nuevoTipo = tipo.replace(/\)\s*$/, ",'PRODUCCION')");
+        const nulo = filas[0].IS_NULLABLE === 'NO' ? ' NOT NULL' : ' NULL';
+        const def = filas[0].COLUMN_DEFAULT != null ? ` DEFAULT ${db.escape(String(filas[0].COLUMN_DEFAULT).replace(/^'|'$/g, ''))}` : '';
+        db.query(`ALTER TABLE operadores MODIFY COLUMN rol ${nuevoTipo}${nulo}${def}`, (errAlt) => {
+            if (errAlt) console.log("Nota rol PRODUCCION:", errAlt.message);
+            else console.log(" [KPA BD]: ENUM 'rol' ampliado con PRODUCCION.");
+        });
+    }
+);
 // Paso 6: detalle de componentes por tarima (una ENTRADA puede traer varios componentes)
 db.query(`
     CREATE TABLE IF NOT EXISTS tarima_componentes (
@@ -712,6 +729,12 @@ app.post('/api/personal', (req, res) => {
     if (rolLimpio.includes('ADMIN')) rolLimpio = 'ADMIN';
     else if (rolLimpio.includes('LIDER')) rolLimpio = 'LIDER';
     else if (rolLimpio.includes('MONTA')) rolLimpio = 'MONTACARGUISTA';
+    else if (rolLimpio.includes('PRODUC')) rolLimpio = 'PRODUCCION';
+
+    const ROLES_VALIDOS = ['ADMIN', 'LIDER', 'MONTACARGUISTA', 'PRODUCCION'];
+    if (!ROLES_VALIDOS.includes(rolLimpio)) {
+        return res.status(400).json({ error: `Rol no válido: ${rol}` });
+    }
 
     // 2. Normaliza el turno a palabra corta ('MATUTINO') para que no desborde la columna
     const turnoStr = (turno || '').toUpperCase();
