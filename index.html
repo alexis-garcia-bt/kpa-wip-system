@@ -3492,7 +3492,7 @@ document.addEventListener('click', (e) => {
             try {
                 const res = await fetch(`${API_URL}/api/personal`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', 'X-Usuario': encodeURIComponent(`${usuarioActual.nombre || ''} (${usuarioActual.rol || ''})`) },
                     body: JSON.stringify({ rol, nombre, turno: 'MATUTINO', pin })
                 });
 
@@ -3523,7 +3523,7 @@ document.addEventListener('click', (e) => {
             }
             if (!confirm('¿Seguro que deseas eliminar a este operador de la base de datos?')) return;
             try {
-                const res = await fetch(`${API_URL}/api/personal/${id}`, { method: 'DELETE' });
+                const res = await fetch(`${API_URL}/api/personal/${id}`, { method: 'DELETE', headers: { 'X-Usuario': encodeURIComponent(`${usuarioActual.nombre || ''} (${usuarioActual.rol || ''})`) } });
                 if (res.ok) {
                     await cargarPersonalBD();
                 } else {
@@ -3796,7 +3796,7 @@ document.addEventListener('click', (e) => {
             if (!confirmar) return;
 
             try {
-                const res = await fetch(`${API_URL}/api/movimientos/${id}`, { method: 'DELETE' });
+                const res = await fetch(`${API_URL}/api/movimientos/${id}`, { method: 'DELETE', headers: { 'X-Usuario': encodeURIComponent(`${usuarioActual.nombre || ''} (${usuarioActual.rol || ''})`) } });
                 if (res.ok) {
                     alert(` Movimiento #${id} eliminado correctamente.`);
                     await cargarHistorial();

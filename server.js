@@ -399,24 +399,28 @@ app.get('/api/historial', (req, res) => {
 });
 
 // ===================== AVISOS A TELEGRAM =====================
-// Envía un aviso al grupo cada vez que se guarda una ENTRADA, SALIDA o REUBICACIÓN.
+// Envía un aviso al grupo en cada evento que cambia datos:
+//   - Movimientos: ENTRADA, SALIDA (incluye tarima completa) y REUBICACIÓN.
+//   - Eliminación de movimientos.
+//   - Alta y baja de personal.
 // Token y chat se leen SOLO de variables de entorno (TELEGRAM_TOKEN, TELEGRAM_CHAT_ID).
-// Es "fire-and-forget": nunca bloquea ni retrasa la respuesta, y si falla solo se registra en el log.
+// Es "fire-and-forget": se llama después de responder al cliente, nunca bloquea
+// ni retrasa la operación, y si falla solo se registra en el log.
 const escaparHtml = (v) => String(v ?? '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-const TIPOS_TELEGRAM = {
-    ENTRADA: '📥 ENTRADA',
-    SALIDA: '📤 SALIDA',
-    REUBICACION: '🔄 REUBICACIÓN'
+const normalizarTipo = (t) => String(t || '').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+
+// Quién hizo la acción: lo manda el navegador en el encabezado X-Usuario (texto informativo, no autenticado).
+const usuarioDeSolicitud = (req) => {
+    const crudo = req.get('X-Usuario');
+    if (!crudo) return 'NO IDENTIFICADO';
+    try { return decodeURIComponent(crudo).slice(0, 80) || 'NO IDENTIFICADO'; } catch { return 'NO IDENTIFICADO'; }
 };
 
 let avisoTelegramSinConfig = false;
-function enviarAvisoTelegram(mov) {
+function enviarTelegram(texto) {
     try {
-        const tipo = String(mov.tipo || '').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-        if (!TIPOS_TELEGRAM[tipo]) return;
-
         const token = process.env.TELEGRAM_TOKEN;
         const chatId = process.env.TELEGRAM_CHAT_ID;
         if (!token || !chatId) {
@@ -426,25 +430,10 @@ function enviarAvisoTelegram(mov) {
             }
             return;
         }
-
-        const comps = Array.isArray(mov.componentes) ? mov.componentes : [];
-        const lineasComp = comps.length
-            ? comps.map(c => `  • ${escaparHtml(c.nombre)}: ${escaparHtml(c.piezas)} pzs`).join('\n')
-            : '  • —';
-        const texto = [
-            `<b>${TIPOS_TELEGRAM[tipo]}</b>`,
-            `<b>Proyecto:</b> ${escaparHtml(mov.proyecto)}`,
-            `<b>Componente(s):</b>`,
-            lineasComp,
-            `<b>Cantidad:</b> ${escaparHtml(mov.cantidad)} pzs`,
-            `<b>Operador:</b> ${escaparHtml(mov.operador)}`,
-            `<b>Ubicación:</b> ${escaparHtml(mov.origen || 'N/A')} → ${escaparHtml(mov.destino || 'N/A')}`
-        ].join('\n');
-
         fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ chat_id: chatId, text: texto.slice(0, 4000), parse_mode: 'HTML', disable_web_page_preview: true }),
+            body: JSON.stringify({ chat_id: chatId, text: String(texto).slice(0, 4000), parse_mode: 'HTML', disable_web_page_preview: true }),
             signal: AbortSignal.timeout(8000)
         })
             .then(async (r) => {
@@ -452,8 +441,93 @@ function enviarAvisoTelegram(mov) {
             })
             .catch((err) => console.error(' [KPA Telegram]: no se pudo enviar el aviso:', err.message));
     } catch (err) {
+        console.error(' [KPA Telegram]: error enviando el aviso:', err.message);
+    }
+}
+
+// Corre el armado del mensaje protegido: un error aquí nunca afecta la operación.
+const avisarTelegram = (armar) => {
+    try {
+        const texto = armar();
+        if (texto) enviarTelegram(texto);
+    } catch (err) {
         console.error(' [KPA Telegram]: error armando el aviso:', err.message);
     }
+};
+
+const lineasComponentes = (comps) => (Array.isArray(comps) && comps.length)
+    ? comps.map(c => `  • ${escaparHtml(c.nombre)}: <b>${escaparHtml(c.piezas)}</b> pzs`).join('\n')
+    : '  • —';
+
+// Quita los prefijos internos ("Procedencia: ", "Retirado de: ", "Destino Externo: ") para que se lea limpio.
+const ubicacionLegible = (txt) => String(txt || 'N/A')
+    .replace(/^(Procedencia|Retirado de|Destino Externo):\s*/i, '').trim() || 'N/A';
+
+function textoMovimiento(mov) {
+    const tipo = normalizarTipo(mov.tipo);
+    const encabezados = {
+        ENTRADA: '📦 <b>ENTRADA</b>',
+        SALIDA: '🚚 <b>SALIDA</b>',
+        REUBICACION: '🔄 <b>REUBICACIÓN</b>'
+    };
+    if (!encabezados[tipo]) return null;
+
+    const origen = escaparHtml(ubicacionLegible(mov.origen));
+    const destino = escaparHtml(ubicacionLegible(mov.destino));
+    let ubicacion;
+    if (tipo === 'ENTRADA') ubicacion = [`<b>Procedencia:</b> ${origen}`, `<b>Ubicación:</b> ${destino}`];
+    else if (tipo === 'SALIDA') ubicacion = [`<b>Sacado de:</b> ${origen}`, `<b>Destino:</b> ${destino}`];
+    else ubicacion = [`<b>De:</b> ${origen}`, `<b>A:</b> ${destino}`];
+
+    return [
+        encabezados[tipo],
+        `<b>Proyecto:</b> ${escaparHtml(mov.proyecto)}`,
+        `<b>Componente(s):</b>`,
+        lineasComponentes(mov.componentes),
+        `<b>Cantidad total:</b> ${escaparHtml(mov.cantidad)} pzs`,
+        `<b>Operador:</b> ${escaparHtml(mov.operador)}`,
+        ...ubicacion
+    ].join('\n');
+}
+
+function textoMovimientoEliminado(id, fila, comps, usuario) {
+    const lineas = [
+        '❌ <b>MOVIMIENTO ELIMINADO</b>',
+        `<b>ID:</b> #${escaparHtml(id)}`
+    ];
+    if (fila) {
+        lineas.push(
+            `<b>Tipo:</b> ${escaparHtml(fila.tipo_movimiento || 'N/A')}`,
+            `<b>Proyecto:</b> ${escaparHtml(fila.proyecto || 'N/A')}`
+        );
+        if (comps && comps.length) lineas.push('<b>Componente(s):</b>', lineasComponentes(comps));
+        lineas.push(
+            `<b>Piezas:</b> ${escaparHtml(fila.piezas ?? 'N/A')}`,
+            `<b>Registrado por:</b> ${escaparHtml(fila.nombre_operador || 'N/A')}`
+        );
+    }
+    lineas.push(`<b>Eliminado por:</b> ${escaparHtml(usuario)}`);
+    return lineas.join('\n');
+}
+
+function textoPersonal(accion, datos, usuario) {
+    const lineas = [accion === 'ALTA' ? '👤 <b>NUEVO OPERADOR</b>' : '👤 <b>OPERADOR ELIMINADO</b>'];
+    if (datos && datos.id != null) lineas.push(`<b>ID:</b> #${escaparHtml(datos.id)}`);
+    lineas.push(`<b>Nombre:</b> ${escaparHtml((datos && datos.nombre) || 'N/A')}`);
+    lineas.push(`<b>Rol:</b> ${escaparHtml((datos && datos.rol) || 'N/A')}`);
+    if (datos && datos.turno) lineas.push(`<b>Turno:</b> ${escaparHtml(datos.turno)}`);
+    lineas.push(`<b>${accion === 'ALTA' ? 'Registrado' : 'Eliminado'} por:</b> ${escaparHtml(usuario)}`);
+    return lineas.join('\n');
+}
+
+// Busca un renglón por id_movimiento/id_operador o por id (las tablas viejas usan 'id'). Nunca falla: devuelve null.
+function buscarFilaPorId(tabla, colPrincipal, id, cb) {
+    db.query(`SELECT * FROM ${tabla} WHERE ${colPrincipal} = ? LIMIT 1`, [id], (e1, f1) => {
+        if (!e1 && f1 && f1.length) return cb(f1[0]);
+        db.query(`SELECT * FROM ${tabla} WHERE id = ? LIMIT 1`, [id], (e2, f2) => {
+            cb(!e2 && f2 && f2.length ? f2[0] : null);
+        });
+    });
 }
 
 // Registro de movimientos con sanitización limpia (Paso 1) y seguridad
@@ -661,7 +735,7 @@ app.post('/api/movimientos', (req, res) => {
         ];
 
         // Datos para el aviso de Telegram (se envía solo después de guardar con éxito)
-        const avisar = () => enviarAvisoTelegram({
+        const avisar = () => avisarTelegram(() => textoMovimiento({
             tipo: tipoMov,
             proyecto: componentesSalida
                 ? (data.proyecto_base || componentesSalida[0].proyecto)
@@ -677,7 +751,7 @@ app.post('/api/movimientos', (req, res) => {
             operador: nombreOperadorVal,
             origen: ubicacionOrigenVal,
             destino: ubicacionDestinoVal
-        });
+        }));
 
         validarUbicacionEntrada(() => {
             if (componentesSalida) {
@@ -864,6 +938,11 @@ app.post('/api/personal', (req, res) => {
     // Si viene un pin, lo usamos. Si no viene, usamos el nombre como respaldo (NO el apellido).
     const pinLimpio = (pin && pin.trim() !== '') ? String(pin).trim().toUpperCase() : nombreLimpio;
 
+    // Aviso a Telegram (nunca incluye el PIN)
+    const registradoPor = usuarioDeSolicitud(req);
+    const avisarAlta = (idNuevo) => avisarTelegram(() => textoPersonal('ALTA',
+        { id: idNuevo || null, nombre: nombreLimpio, rol: rolLimpio, turno: turnoLimpio }, registradoPor));
+
     // 3. Inspecciona las columnas reales de la tabla 'operadores' en Clever Cloud
     db.query("DESCRIBE operadores", (errDesc, cols) => {
         if (errDesc || !cols || cols.length === 0) {
@@ -873,6 +952,7 @@ app.post('/api/personal', (req, res) => {
             return db.query(sql, [nombreLimpio, rolLimpio, turnoLimpio, pinLimpio], (e, r) => {
                 if (e) return res.status(500).json({ error: e.message });
                 res.json({ success: true, id: r.insertId, pin: pinLimpio });
+                avisarAlta(r.insertId);
             });
         }
 
@@ -917,6 +997,7 @@ app.post('/api/personal', (req, res) => {
                     return res.status(500).json({ error: errInsert.message });
                 }
                 res.json({ success: true, id: resInsert.insertId, pin: pinLimpio });
+                avisarAlta(resInsert.insertId);
             });
         };
 
@@ -939,24 +1020,36 @@ app.delete('/api/personal/:id', (req, res) => {
     if (!db) return res.status(500).json({ error: 'Base de datos no conectada' });
 
     const id = req.params.id;
+    const usuario = usuarioDeSolicitud(req);
+
+    // Se lee el operador antes de borrarlo para poder avisar quién era
+    buscarFilaPorId('operadores', 'id_operador', id, (fila) => {
+    const avisar = () => avisarTelegram(() => textoPersonal('BAJA', {
+        id,
+        nombre: fila ? (fila.nombre || fila.nombre_operador) : null,
+        rol: fila ? (fila.rol || fila.tipo) : null,
+        turno: fila ? fila.turno : null
+    }, usuario));
 
     // 1. Intenta borrar por id_operador
     db.query("DELETE FROM operadores WHERE id_operador = ?", [id], (err1, res1) => {
         if (!err1 && res1 && res1.affectedRows > 0) {
-            return res.json({ success: true, message: `Operador #${id} eliminado` });
+            res.json({ success: true, message: `Operador #${id} eliminado` });
+            return avisar();
         }
 
         // 2. Si no encontró o la columna se llama 'id', prueba por id
         db.query("DELETE FROM operadores WHERE id = ?", [id], (err2, res2) => {
             if (!err2 && res2 && res2.affectedRows > 0) {
-                return res.json({ success: true, message: `Operador #${id} eliminado` });
+                res.json({ success: true, message: `Operador #${id} eliminado` });
+                return avisar();
             }
 
             const detalleError = err1?.message || err2?.message || 'No se encontró el operador en la base de datos';
             console.error("Error al eliminar operador:", detalleError);
             return res.status(500).json({ error: detalleError });
         });
-    });
+    });});
 });
 
 
@@ -964,17 +1057,26 @@ app.delete('/api/movimientos/:id', (req, res) => {
     if (!db) return res.status(500).json({ error: 'Base de datos no conectada' });
 
     const id = req.params.id;
+    const usuario = usuarioDeSolicitud(req);
+
+    // Se lee el movimiento (y sus componentes) antes de borrarlo para poder avisar qué era
+    buscarFilaPorId('movimientos', 'id_movimiento', id, (fila) => {
+    db.query("SELECT componente, piezas FROM tarima_componentes WHERE id_movimiento = ? ORDER BY id_componente ASC", [id], (errC, filasC) => {
+    const comps = (!errC && filasC) ? filasC.map(c => ({ nombre: c.componente, piezas: c.piezas })) : [];
+    const avisar = () => avisarTelegram(() => textoMovimientoEliminado(id, fila, comps, usuario));
 
     // 1. Intenta borrar por id_movimiento
     db.query("DELETE FROM movimientos WHERE id_movimiento = ?", [id], (err1, res1) => {
         if (!err1 && res1 && res1.affectedRows > 0) {
-            return res.json({ success: true, message: `Movimiento #${id} eliminado` });
+            res.json({ success: true, message: `Movimiento #${id} eliminado` });
+            return avisar();
         }
 
         // 2. Si no encontró o la columna se llama 'id', prueba por id
         db.query("DELETE FROM movimientos WHERE id = ?", [id], (err2, res2) => {
             if (!err2 && res2 && res2.affectedRows > 0) {
-                return res.json({ success: true, message: `Movimiento #${id} eliminado` });
+                res.json({ success: true, message: `Movimiento #${id} eliminado` });
+                return avisar();
             }
 
             // Si hubo un error real de MySQL, lo imprime y lo manda al cliente
@@ -982,6 +1084,7 @@ app.delete('/api/movimientos/:id', (req, res) => {
             console.error("Error al eliminar movimiento:", detalleError);
             return res.status(500).json({ error: detalleError });
         });
+    });});
     });
 });
 // Carga el catálogo limpio desde el archivo JSON
