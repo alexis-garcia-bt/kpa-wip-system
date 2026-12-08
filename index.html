@@ -1505,20 +1505,26 @@ body { min-height: 100dvh; }
         }
 
         let _hbTimer = null, _onlineTimer = null;
+        let _setOnline = new Set();
+
+// Mismo criterio que el servidor: mayúsculas, sin espacios sobrantes
+function normalizarNombre(n) {
+    return String(n || '').toUpperCase().replace(/\s+/g, ' ').trim();
+}
 
 function iniciarHeartbeat() {
     detenerHeartbeat();
     const ping = () => {
-        if (!usuarioActual.nombre) return;
-        fetch(`${API_URL}/api/personal/heartbeat`, {
+        if (!usuarioActual.nombre) return Promise.resolve();
+        return fetch(`${API_URL}/api/personal/heartbeat`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ nombre: usuarioActual.nombre })
+            body: JSON.stringify({ nombre: normalizarNombre(usuarioActual.nombre) })
         }).catch(() => {});
     };
-    ping();
+    // Espera al primer ping para que el propio usuario ya salga en verde
+    ping().finally(cargarPersonalEnLinea);
     _hbTimer = setInterval(ping, 45000);
-    cargarPersonalEnLinea();
     _onlineTimer = setInterval(cargarPersonalEnLinea, 60000);
 }
 
@@ -1527,26 +1533,30 @@ function detenerHeartbeat() {
     if (_onlineTimer) { clearInterval(_onlineTimer); _onlineTimer = null; }
 }
 
+// Pinta los puntos con el último estado conocido (sin pedir nada al servidor)
+function pintarPuntosEnLinea() {
+    document.querySelectorAll('#tablaPersonalBody tr[data-nombre]').forEach(tr => {
+        const dot = tr.querySelector('.dot-online');
+        if (!dot) return;
+        const activo = _setOnline.has(normalizarNombre(tr.getAttribute('data-nombre')));
+        dot.style.background = activo ? 'var(--kpa-green)' : 'var(--text-muted)';
+        dot.style.boxShadow = activo ? '0 0 8px var(--kpa-green)' : 'none';
+        dot.title = activo ? 'En línea' : 'Desconectado';
+    });
+    const kpi = document.getElementById('kpiPersonalOnline');
+    if (kpi) kpi.textContent = `${_setOnline.size} en línea`;
+}
+
 async function cargarPersonalEnLinea() {
     try {
         const res = await fetch(`${API_URL}/api/personal/online`);
         if (!res.ok) return;
         const online = await res.json();
-        const setOnline = new Set((online || []).map(p => (p.nombre || '').toUpperCase()));
-
-        document.querySelectorAll('#tablaPersonalBody tr[data-nombre]').forEach(tr => {
-            const nom = tr.getAttribute('data-nombre');
-            const dot = tr.querySelector('.dot-online');
-            if (dot) {
-                const activo = setOnline.has(nom);
-                dot.style.background = activo ? 'var(--kpa-green)' : 'var(--text-muted)';
-                dot.style.boxShadow = activo ? '0 0 8px var(--kpa-green)' : 'none';
-            }
-        });
-
-        const kpi = document.getElementById('kpiPersonalOnline');
-        if (kpi) kpi.textContent = `${online.length} en línea`;
-    } catch (e) {}
+        _setOnline = new Set((Array.isArray(online) ? online : []).map(p => normalizarNombre(p.nombre)));
+        pintarPuntosEnLinea();
+    } catch (e) {
+        console.warn('No se pudo cargar personal en línea:', e);
+    }
 }
                     function verificarProcedenciaOrigen() {
             const procedencia = document.getElementById('origenProcedencia').value;
@@ -2868,7 +2878,7 @@ document.addEventListener('click', (e) => {
                     : `<button onclick="eliminarPersonal(${p.id_operador || p.id})" class="btn-danger" style="cursor: pointer;">Eliminar</button>`;
 
                     tbody.innerHTML += `
-                        <tr data-nombre="${(p.nombre || '').toUpperCase()}">
+                        <tr data-nombre="${normalizarNombre(p.nombre)}">
                             <td>#${p.id_operador || p.id || 'BD'}</td>
                             <td><span style="color: ${p.rol === 'ADMIN' ? 'var(--warning)' : 'var(--kpa-cyan)'}; font-weight: bold;">${p.rol}</span></td>
                             <td>
@@ -2880,6 +2890,8 @@ document.addEventListener('click', (e) => {
                         </tr>
                     `;
             });
+            // Al volver a dibujar la tabla, conserva los puntos verdes ya conocidos
+            pintarPuntosEnLinea();
         }
 
         function filtrarOperadoresAdmin() {
