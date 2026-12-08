@@ -2065,23 +2065,19 @@ async function cargarPersonalEnLinea() {
             let item = lista[idx];
             if (!item) return;
 
-            // Se abre en el clic para que el navegador no la bloquee como pop-up
-            const ventana = window.open('', '_blank', 'width=900,height=1100');
-            if (!ventana) {
-                alert('El navegador bloqueó la ventana de impresión. Permite las ventanas emergentes para este sitio.');
-                return;
-            }
-            ventana.document.write('<p style="font-family: Arial, sans-serif; padding: 20px;">Generando etiqueta WIP...</p>');
-
             const catalogo = await obtenerCatalogoEtiqueta();
 
-            // Lote 6 / Piso muestran una fila por componente: se arma la tarima completa de esa ubicación
+            // Lote 6 / Piso: la etiqueta lleva EXACTAMENTE la fila clicada (su proyecto, su componente y sus piezas).
+            // No se juntan otros componentes del mismo proyecto. (En Racks la fila ya es una sola tarima física.)
             if (!item.componentes) {
-                const baseFila = separarProyectoComponente(item.proyecto, catalogo).base;
-                const claveFila = item.clave_ubicacion || String(item.ubicacion_destino || '').toUpperCase().trim();
-                item = agruparInventarioPorTarima(listaInventarioGlobal).find(g => g.proyecto_base === baseFila &&
-                           (g.clave_ubicacion || String(g.ubicacion_destino || '').toUpperCase().trim()) === claveFila)
-                       || agruparInventarioPorTarima([item])[0];
+                const sep = separarProyectoComponente(item.proyecto, catalogo);
+                const pzasFila = parseInt(item.piezas, 10) || 0;
+                item = {
+                    ...item,
+                    proyecto_base: sep.base,
+                    piezas: pzasFila,
+                    componentes: sep.componente ? [{ nombre: sep.componente, piezas: pzasFila, proyecto: item.proyecto }] : []
+                };
             }
             const ubicacionTexto = textoUbicacionEtiqueta(item);
             // La fila ya es una tarima agrupada (agruparInventarioPorTarima): trae sus componentes
@@ -2261,17 +2257,62 @@ async function cargarPersonalEnLinea() {
     </div>
   </div>
 </div>
-<script>
-    // Abre el diálogo de impresión cuando ya cargó el logo
-    window.addEventListener('load', () => setTimeout(() => window.print(), 300));
-<\/script>
 </body>
 </html>`;
 
-            ventana.document.open();
-            ventana.document.write(html);
-            ventana.document.close();
-            ventana.focus();
+            imprimirHtmlEnIframe(html);
+        }
+
+        // Imprime en un iframe oculto (sin ventana emergente) y lo destruye al terminar,
+        // para que la pestaña principal no se quede congelada al volver del diálogo de impresión.
+        let iframeImpresionActivo = null;
+        function imprimirHtmlEnIframe(html) {
+            if (iframeImpresionActivo) { iframeImpresionActivo.remove(); iframeImpresionActivo = null; }
+
+            const iframe = document.createElement('iframe');
+            iframe.setAttribute('aria-hidden', 'true');
+            iframe.style.cssText = 'position: fixed; right: 0; bottom: 0; width: 0; height: 0; border: 0; opacity: 0; pointer-events: none;';
+            iframeImpresionActivo = iframe;
+
+            let destruido = false;
+            const destruir = () => {
+                if (destruido) return;
+                destruido = true;
+                window.removeEventListener('focus', alVolver);
+                // Se quita un instante después para no cortar el envío a la impresora
+                setTimeout(() => {
+                    iframe.remove();
+                    if (iframeImpresionActivo === iframe) iframeImpresionActivo = null;
+                }, 500);
+            };
+            // Respaldo: si el navegador no dispara "afterprint", se limpia cuando la pestaña recupera el foco
+            const alVolver = () => setTimeout(destruir, 1000);
+
+            iframe.onload = () => {
+                const win = iframe.contentWindow;
+                if (!win) return destruir();
+                win.addEventListener('afterprint', destruir);
+                // Espera a que cargue el logo antes de abrir el diálogo
+                const img = win.document.querySelector('img');
+                const lanzar = () => setTimeout(() => {
+                    try {
+                        win.focus();
+                        window.addEventListener('focus', alVolver);
+                        win.print();
+                    } catch (err) {
+                        console.error('No se pudo imprimir la etiqueta:', err);
+                        destruir();
+                    }
+                }, 150);
+                if (img && !img.complete) {
+                    img.addEventListener('load', lanzar, { once: true });
+                    img.addEventListener('error', lanzar, { once: true });
+                } else {
+                    lanzar();
+                }
+            };
+            iframe.srcdoc = html;
+            document.body.appendChild(iframe);
         }
 
         // ====================================================================
