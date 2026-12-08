@@ -337,8 +337,12 @@ app.get('/api/materiales', (req, res) => {
 
             const inventarioMap = calcularInventario(filas, compsPorMov);
 
-            // Solo mostramos las ubicaciones físicas que tengan piezas > 0
-            let listaActiva = Object.values(inventarioMap).filter(item => item.piezas > 0);
+            // Solo mostramos las ubicaciones físicas que tengan piezas > 0.
+            // clave_ubicacion ("RACK r__NIVEL n__LADO__POS p") deja al frontend agrupar los
+            // componentes de una misma tarima física en una sola fila (solo presentación).
+            let listaActiva = Object.entries(inventarioMap)
+                .filter(([, item]) => item.piezas > 0)
+                .map(([clave, item]) => ({ ...item, clave_ubicacion: clave.split('__').slice(-4).join('__') }));
 
             // Búsqueda por texto si el usuario escribe en el input
             const proyectoFiltro = req.query.proyecto ? req.query.proyecto.trim().toUpperCase() : null;
