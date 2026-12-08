@@ -2307,6 +2307,15 @@ document.addEventListener('click', (e) => {
             const esLote6 = selectDestinoVal === 'LOTE 6';
             const esPiso = selectDestinoVal === 'PISO';
             const esSinRacks = esLote6 || esPiso;
+
+            // ENTRADA a rack: la posición apilada (1-10) es obligatoria
+            const apiladoSel = document.getElementById('apiladoDestino');
+            const entradaARack = esEntrada && selectDestinoVal && !esSinRacks;
+            if (entradaARack && !(apiladoSel && apiladoSel.value)) {
+                alert('Selecciona la POSICIÓN APILADO (1-10). Es obligatoria para registrar una ENTRADA en rack.');
+                if (apiladoSel) apiladoSel.focus();
+                return;
+            }
             const notaEspecial = document.getElementById('inputNotaLote6')?.value.trim() || (esPiso ? 'PISO SUELO' : 'LOTE 6');
             
             // --- 3. DETECCIÓN DE PROCEDENCIA / ORIGEN ---
@@ -2371,7 +2380,7 @@ document.addEventListener('click', (e) => {
                     : (esSinRacks ? selectDestinoVal : selectDestinoVal),
                 nivel_destino: tipoMovimientoSeleccionado === 'SALIDA' ? 'N/A' : (esSinRacks ? 'SUELO' : (document.getElementById('nivelDestino')?.value || '1')),
                 lado: tipoMovimientoSeleccionado === 'SALIDA' ? 'N/A' : (esSinRacks ? notaEspecial : ladoFinal),
-                apilado: tipoMovimientoSeleccionado === 'SALIDA' ? '1' : (document.getElementById('apiladoDestino')?.value || '1'),
+                apilado: tipoMovimientoSeleccionado === 'SALIDA' ? '1' : (entradaARack ? apiladoSel.value : (apiladoSel?.value || '1')),
                 confirmar_rack_ocupado: confirmarRackOcupadoPendiente
             };
             confirmarRackOcupadoPendiente = false;
@@ -2387,9 +2396,18 @@ document.addEventListener('click', (e) => {
                         body: JSON.stringify(payload)
                     });
 
-                    //  Manejo de RACK OCUPADO (409)
+                    // 409 POSICION_OCUPADA: bloqueo duro, no se puede confirmar
+                    // 409 RACK_OCUPADO: aviso de que el lado ya tiene otras tarimas, el operador confirma
                     if (response.status === 409) {
-                        const errData = await response.json();
+                        const errData = await response.json().catch(() => ({}));
+                        if (errData.error === 'POSICION_OCUPADA') {
+                            const ocupadaPor = (errData.ocupada_por || []).join(', ');
+                            alert(`La posición ${errData.posicion} ya está ocupada, elige otra.\n\nRack ${errData.rack} · Nivel ${errData.nivel} · Lado ${errData.lado}${ocupadaPor ? `\nOcupada por: ${ocupadaPor}` : ''}`);
+                            mensaje.style.color = 'var(--warning)';
+                            mensaje.textContent = `La posición ${errData.posicion} ya está ocupada, elige otra.`;
+                            if (apiladoSel) apiladoSel.focus();
+                            return;
+                        }
                         const ok = confirm(`${errData.detalle}\n\n¿Deseas agregar OTRA tarima en ese mismo slot de todos modos?`);
                         if (!ok) {
                             mensaje.style.color = 'var(--warning)';
@@ -2402,7 +2420,7 @@ document.addEventListener('click', (e) => {
 
                     if (!response.ok) {
                         const errData = await response.json().catch(() => ({}));
-                        throw new Error(errData.error || "Error en el servidor al guardar");
+                        throw new Error(errData.detalle || errData.error || "Error en el servidor al guardar");
                     }
 
                     mensaje.style.color = 'var(--kpa-green)';
@@ -2415,6 +2433,7 @@ document.addEventListener('click', (e) => {
 
                     document.getElementById('proyectoInput').value = '';
                     document.getElementById('inputPiezas').value = '';
+                    if (apiladoSel) apiladoSel.value = '';
                     const selectRack = document.getElementById('rackDestino');
                     if (selectRack) {
                         selectRack.value = '';

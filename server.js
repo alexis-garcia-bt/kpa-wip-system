@@ -120,6 +120,167 @@ function normalizarComponentes(raw) {
     return { lista: Object.entries(agrupados).map(([componente, piezas]) => ({ componente, piezas })) };
 }
 
+// Reconstruye el inventario vivo (piezas por proyecto y ubicación exacta) a partir
+// de todos los movimientos: ENTRADA suma, SALIDA resta, REUBICACIÓN mueve.
+// Lo usan /api/materiales y la validación de posición ocupada de las ENTRADAS.
+function calcularInventario(filas, compsPorMov) {
+    // Función para armar una coordenada única estándar
+    // Ej: "EXP0001__RACK 1__N1__IZQUIERDO__POS 1"
+    const generarClaveUbicacion = (proy, rackVal, nivelVal, ladoVal, posVal, textoUbicacion) => {
+        let r = 'SIN_RACK', n = '1', l = 'GENERAL', p = '1';
+
+        if (textoUbicacion) {
+            const matchR = textoUbicacion.match(/RACK\s*([0-9A-Z]+)/i);
+            const matchN = textoUbicacion.match(/Nivel:?\s*([0-9A-Z]+)/i);
+            const matchL = textoUbicacion.match(/Lado:?\s*([0-9A-Z]+)/i);
+            const matchP = textoUbicacion.match(/Pos:?\s*([0-9A-Z]+)/i);
+
+            if (matchR) r = matchR[1].toUpperCase().replace('RACK', '').replace('R', '').trim();
+            if (matchN) n = matchN[1].toUpperCase().replace('NIVEL', '').replace('N', '').trim();
+            if (matchL) l = matchL[1].toUpperCase().trim();
+            if (matchP) p = matchP[1].toUpperCase().trim();
+
+            // Origen en suelo: "Procedencia: PISO" / "Procedencia: LOTE 6"
+            const matchSuelo = textoUbicacion.match(/Procedencia:\s*(PISO|LOTE\s*6)/i);
+            if (matchSuelo) {
+                r = matchSuelo[1].toUpperCase().replace(/\s+/g, ' ');
+                n = 'SUELO'; l = 'SUELO'; p = '1';
+            }
+        }
+
+        if (rackVal && rackVal !== 'N/A') r = rackVal.toString().toUpperCase().replace('RACK', '').replace('R', '').trim();
+        if (nivelVal && nivelVal !== 'N/A') n = nivelVal.toString().toUpperCase().replace('NIVEL', '').replace('N', '').trim();
+        // Solo la primera palabra del lado ("DERECHO [CON ESPACIO]" -> "DERECHO"),
+        // igual que el texto "Lado: DERECHO" de la ubicación de origen
+        if (ladoVal && ladoVal !== 'N/A') {
+            const primera = ladoVal.toString().toUpperCase().match(/[0-9A-Z]+/);
+            if (primera) l = primera[0];
+        }
+        if (posVal && posVal !== 'N/A') p = posVal.toString().toUpperCase().trim();
+
+        return `${proy}__RACK ${r}__NIVEL ${n}__${l}__POS ${p}`;
+    };
+    const inventarioMap = {};
+
+    filas.forEach(item => {
+        const proy = (item.proyecto || item.codigo_material || item.material || 'GENERAL').toUpperCase().trim();
+        const tipo = (item.tipo_movimiento || 'ENTRADA').toUpperCase().trim();
+        const cant = parseInt(item.piezas !== undefined ? item.piezas : (item.cantidad || 0), 10) || 0;
+
+        if (tipo === 'ENTRADA') {
+          // Tarima con varios componentes: cada uno cuenta como "BASE-COMPONENTE" en la misma ubicación
+          const compsTarima = compsPorMov[item.id_movimiento];
+          const partes = (compsTarima && compsTarima.length)
+              ? compsTarima.map(c => ({ proy: `${proy}-${String(c.componente).toUpperCase().trim()}`, cant: parseInt(c.piezas, 10) || 0 }))
+              : [{ proy, cant }];
+
+          partes.forEach(({ proy, cant }) => {
+            const clave = generarClaveUbicacion(proy, item.rack, item.nivel, item.lado, item.posicion, item.ubicacion_destino);
+
+            if (!inventarioMap[clave]) {
+                inventarioMap[clave] = {
+                    id: item.id || item.id_movimiento || 0,
+                    proyecto: proy,
+                    piezas: 0,
+                    rack: (item.rack && item.rack !== 'N/A') ? item.rack : 'N/A',
+                    ubicacion_destino: item.ubicacion_destino || 'N/A',
+                    personal: item.nombre_operador || item.personal || item.operador || 'OPERADOR KPA',
+                    fecha_hora: item.fecha_hora || 'Reciente',
+                    fecha_proceso: item.fecha_proceso || ''
+                };
+            }
+
+            inventarioMap[clave].piezas += cant;
+            inventarioMap[clave].ubicacion_destino = item.ubicacion_destino || inventarioMap[clave].ubicacion_destino;
+            if (item.fecha_proceso) inventarioMap[clave].fecha_proceso = item.fecha_proceso;
+            inventarioMap[clave].fecha_hora = item.fecha_hora || inventarioMap[clave].fecha_hora;
+            inventarioMap[clave].personal = item.nombre_operador || item.personal || inventarioMap[clave].personal;
+          });
+
+        } else if (tipo === 'SALIDA') {
+            // Busca la coordenada exacta de origen de donde se retiró
+            const claveOrigen = generarClaveUbicacion(proy, null, null, null, null, item.ubicacion_origen);
+
+            if (inventarioMap[claveOrigen]) {
+                inventarioMap[claveOrigen].piezas -= cant;
+                inventarioMap[claveOrigen].fecha_hora = item.fecha_hora || inventarioMap[claveOrigen].fecha_hora;
+            } else {
+                // Respaldo inteligente: si la coordenada no coincide al 100%, resta del primer hueco de ese proyecto que tenga piezas
+                for (let k in inventarioMap) {
+                    if (k.startsWith(`${proy}__`) && inventarioMap[k].piezas >= cant) {
+                        inventarioMap[k].piezas -= cant;
+                        break;
+                    }
+                }
+            }
+
+        } else if (tipo === 'REUBICACION') {
+            const claveOrigen = generarClaveUbicacion(proy, null, null, null, null, item.ubicacion_origen);
+            const claveDestino = generarClaveUbicacion(proy, item.rack, item.nivel, item.lado, item.posicion, item.ubicacion_destino);
+
+            if (inventarioMap[claveOrigen]) {
+                inventarioMap[claveOrigen].piezas -= cant;
+            } else {
+                // Mismo respaldo que SALIDA: descuenta del primer hueco del proyecto con piezas suficientes
+                for (let k in inventarioMap) {
+                    if (k.startsWith(`${proy}__`) && k !== claveDestino && inventarioMap[k].piezas >= cant) {
+                        inventarioMap[k].piezas -= cant;
+                        break;
+                    }
+                }
+            }
+
+            if (!inventarioMap[claveDestino]) {
+                inventarioMap[claveDestino] = {
+                    id: item.id || item.id_movimiento || 0,
+                    proyecto: proy,
+                    piezas: 0,
+                    rack: (item.rack && item.rack !== 'N/A') ? item.rack : 'N/A',
+                    ubicacion_destino: item.ubicacion_destino || 'N/A',
+                    personal: item.nombre_operador || item.personal || 'OPERADOR KPA',
+                    fecha_hora: item.fecha_hora || 'Reciente',
+                    fecha_proceso: item.fecha_proceso || ''
+                };
+            }
+            inventarioMap[claveDestino].piezas += cant;
+            inventarioMap[claveDestino].ubicacion_destino = item.ubicacion_destino;
+        }
+    });
+
+    return inventarioMap;
+}
+
+// Normaliza una coordenada de rack igual que calcularInventario arma sus claves
+// ("RACK 3" -> "3", "NIVEL 2" -> "2", "IZQUIERDO [CON ESPACIO]" -> "IZQUIERDO", "AMBOS (...)" -> "AMBOS").
+function normalizarCoordenada(rack, nivel, lado, pos) {
+    const r = String(rack || '').toUpperCase().replace('RACK', '').replace('R', '').trim();
+    const n = String(nivel || '').toUpperCase().replace('NIVEL', '').replace('N', '').trim();
+    let l = (String(lado || '').toUpperCase().match(/[0-9A-Z]+/) || [''])[0];
+    if (l.startsWith('IZQ')) l = 'IZQUIERDO';
+    else if (l.startsWith('DER')) l = 'DERECHO';
+    else if (l === 'MANGA') l = 'AMBOS';
+    return { r, n, l, p: String(pos || '').toUpperCase().trim() };
+}
+
+// Una tarima en "AMBOS" (manga) ocupa los dos lados
+const ladosSeTraslapan = (a, b) => a === b || a === 'AMBOS' || b === 'AMBOS';
+
+// Tarimas que HOY tienen piezas en ese rack + nivel (y lado traslapado).
+// Regresa [{ r, n, l, p, proyecto, piezas }]. Las posiciones liberadas por SALIDA/REUBICACIÓN ya no aparecen.
+function tarimasEnLado(inventarioMap, coord) {
+    const res = [];
+    for (const [clave, item] of Object.entries(inventarioMap)) {
+        if (!(item.piezas > 0)) continue;
+        // Clave: PROYECTO__RACK r__NIVEL n__LADO__POS p (se toman las 4 últimas partes)
+        const [rackK, nivelK, ladoK, posK] = clave.split('__').slice(-4);
+        const c = normalizarCoordenada(rackK, nivelK, ladoK, posK.replace(/^POS\s*/, ''));
+        if (c.r === coord.r && c.n === coord.n && ladosSeTraslapan(c.l, coord.l)) {
+            res.push({ ...c, proyecto: item.proyecto, piezas: item.piezas });
+        }
+    }
+    return res;
+}
+
 // Endpoints de la API
 app.get('/api/proyecto/:query', (req, res) => {
     const termino = req.params.query.toUpperCase();
@@ -157,128 +318,7 @@ app.get('/api/materiales', (req, res) => {
 
             if (!filas || filas.length === 0) return res.json([]);
 
-            // Función para armar una coordenada única estándar
-            // Ej: "EXP0001__RACK 1__N1__IZQUIERDO__POS 1"
-            const generarClaveUbicacion = (proy, rackVal, nivelVal, ladoVal, posVal, textoUbicacion) => {
-                let r = 'SIN_RACK', n = '1', l = 'GENERAL', p = '1';
-
-                if (textoUbicacion) {
-                    const matchR = textoUbicacion.match(/RACK\s*([0-9A-Z]+)/i);
-                    const matchN = textoUbicacion.match(/Nivel:?\s*([0-9A-Z]+)/i);
-                    const matchL = textoUbicacion.match(/Lado:?\s*([0-9A-Z]+)/i);
-                    const matchP = textoUbicacion.match(/Pos:?\s*([0-9A-Z]+)/i);
-
-                    if (matchR) r = matchR[1].toUpperCase().replace('RACK', '').replace('R', '').trim();
-                    if (matchN) n = matchN[1].toUpperCase().replace('NIVEL', '').replace('N', '').trim();
-                    if (matchL) l = matchL[1].toUpperCase().trim();
-                    if (matchP) p = matchP[1].toUpperCase().trim();
-
-                    // Origen en suelo: "Procedencia: PISO" / "Procedencia: LOTE 6"
-                    const matchSuelo = textoUbicacion.match(/Procedencia:\s*(PISO|LOTE\s*6)/i);
-                    if (matchSuelo) {
-                        r = matchSuelo[1].toUpperCase().replace(/\s+/g, ' ');
-                        n = 'SUELO'; l = 'SUELO'; p = '1';
-                    }
-                }
-
-                if (rackVal && rackVal !== 'N/A') r = rackVal.toString().toUpperCase().replace('RACK', '').replace('R', '').trim();
-                if (nivelVal && nivelVal !== 'N/A') n = nivelVal.toString().toUpperCase().replace('NIVEL', '').replace('N', '').trim();
-                // Solo la primera palabra del lado ("DERECHO [CON ESPACIO]" -> "DERECHO"),
-                // igual que el texto "Lado: DERECHO" de la ubicación de origen
-                if (ladoVal && ladoVal !== 'N/A') {
-                    const primera = ladoVal.toString().toUpperCase().match(/[0-9A-Z]+/);
-                    if (primera) l = primera[0];
-                }
-                if (posVal && posVal !== 'N/A') p = posVal.toString().toUpperCase().trim();
-
-                return `${proy}__RACK ${r}__NIVEL ${n}__${l}__POS ${p}`;
-            };
-            const inventarioMap = {};
-
-            filas.forEach(item => {
-                const proy = (item.proyecto || item.codigo_material || item.material || 'GENERAL').toUpperCase().trim();
-                const tipo = (item.tipo_movimiento || 'ENTRADA').toUpperCase().trim();
-                const cant = parseInt(item.piezas !== undefined ? item.piezas : (item.cantidad || 0), 10) || 0;
-
-                if (tipo === 'ENTRADA') {
-                  // Tarima con varios componentes: cada uno cuenta como "BASE-COMPONENTE" en la misma ubicación
-                  const compsTarima = compsPorMov[item.id_movimiento];
-                  const partes = (compsTarima && compsTarima.length)
-                      ? compsTarima.map(c => ({ proy: `${proy}-${String(c.componente).toUpperCase().trim()}`, cant: parseInt(c.piezas, 10) || 0 }))
-                      : [{ proy, cant }];
-
-                  partes.forEach(({ proy, cant }) => {
-                    const clave = generarClaveUbicacion(proy, item.rack, item.nivel, item.lado, item.posicion, item.ubicacion_destino);
-
-                    if (!inventarioMap[clave]) {
-                        inventarioMap[clave] = {
-                            id: item.id || item.id_movimiento || 0,
-                            proyecto: proy,
-                            piezas: 0,
-                            rack: (item.rack && item.rack !== 'N/A') ? item.rack : 'N/A',
-                            ubicacion_destino: item.ubicacion_destino || 'N/A',
-                            personal: item.nombre_operador || item.personal || item.operador || 'OPERADOR KPA',
-                            fecha_hora: item.fecha_hora || 'Reciente',
-                            fecha_proceso: item.fecha_proceso || ''
-                        };
-                    }
-
-                    inventarioMap[clave].piezas += cant;
-                    inventarioMap[clave].ubicacion_destino = item.ubicacion_destino || inventarioMap[clave].ubicacion_destino;
-                    if (item.fecha_proceso) inventarioMap[clave].fecha_proceso = item.fecha_proceso;
-                    inventarioMap[clave].fecha_hora = item.fecha_hora || inventarioMap[clave].fecha_hora;
-                    inventarioMap[clave].personal = item.nombre_operador || item.personal || inventarioMap[clave].personal;
-                  });
-
-                } else if (tipo === 'SALIDA') {
-                    // Busca la coordenada exacta de origen de donde se retiró
-                    const claveOrigen = generarClaveUbicacion(proy, null, null, null, null, item.ubicacion_origen);
-
-                    if (inventarioMap[claveOrigen]) {
-                        inventarioMap[claveOrigen].piezas -= cant;
-                        inventarioMap[claveOrigen].fecha_hora = item.fecha_hora || inventarioMap[claveOrigen].fecha_hora;
-                    } else {
-                        // Respaldo inteligente: si la coordenada no coincide al 100%, resta del primer hueco de ese proyecto que tenga piezas
-                        for (let k in inventarioMap) {
-                            if (k.startsWith(`${proy}__`) && inventarioMap[k].piezas >= cant) {
-                                inventarioMap[k].piezas -= cant;
-                                break;
-                            }
-                        }
-                    }
-
-                } else if (tipo === 'REUBICACION') {
-                    const claveOrigen = generarClaveUbicacion(proy, null, null, null, null, item.ubicacion_origen);
-                    const claveDestino = generarClaveUbicacion(proy, item.rack, item.nivel, item.lado, item.posicion, item.ubicacion_destino);
-
-                    if (inventarioMap[claveOrigen]) {
-                        inventarioMap[claveOrigen].piezas -= cant;
-                    } else {
-                        // Mismo respaldo que SALIDA: descuenta del primer hueco del proyecto con piezas suficientes
-                        for (let k in inventarioMap) {
-                            if (k.startsWith(`${proy}__`) && k !== claveDestino && inventarioMap[k].piezas >= cant) {
-                                inventarioMap[k].piezas -= cant;
-                                break;
-                            }
-                        }
-                    }
-
-                    if (!inventarioMap[claveDestino]) {
-                        inventarioMap[claveDestino] = {
-                            id: item.id || item.id_movimiento || 0,
-                            proyecto: proy,
-                            piezas: 0,
-                            rack: (item.rack && item.rack !== 'N/A') ? item.rack : 'N/A',
-                            ubicacion_destino: item.ubicacion_destino || 'N/A',
-                            personal: item.nombre_operador || item.personal || 'OPERADOR KPA',
-                            fecha_hora: item.fecha_hora || 'Reciente',
-                            fecha_proceso: item.fecha_proceso || ''
-                        };
-                    }
-                    inventarioMap[claveDestino].piezas += cant;
-                    inventarioMap[claveDestino].ubicacion_destino = item.ubicacion_destino;
-                }
-            });
+            const inventarioMap = calcularInventario(filas, compsPorMov);
 
             // Solo mostramos las ubicaciones físicas que tengan piezas > 0
             let listaActiva = Object.values(inventarioMap).filter(item => item.piezas > 0);
@@ -402,6 +442,21 @@ app.post('/api/movimientos', (req, res) => {
         let ladoDestinoFinal = data.lado_destino || data.ladoDestino || data.lado || 'IZQUIERDO';
         let posDestinoFinal = data.apilado || data.posicion || data.pos || '1';
 
+        // ENTRADA a rack: la posición apilada (1-10) es obligatoria, sin valor por defecto
+        const entradaARack = tipoMov === 'ENTRADA' && !['PISO', 'LOTE 6', 'N/A', ''].includes(rackDestinoRaw);
+        if (entradaARack) {
+            const posTxt = String(data.apilado ?? data.posicion ?? data.pos ?? '').trim();
+            const posNum = Number(posTxt);
+            if (!/^\d+$/.test(posTxt) || posNum < 1 || posNum > 10) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'POSICION_REQUERIDA',
+                    detalle: 'La posición apilada (1-10) es obligatoria para una ENTRADA a rack.'
+                });
+            }
+            posDestinoFinal = String(posNum);
+        }
+
         let ubicacionDestinoVal = '';
         
         if (tipoMov === 'SALIDA') {
@@ -435,45 +490,49 @@ app.post('/api/movimientos', (req, res) => {
         }
 
 
-        // ============ VALIDACIÓN DE RACK OCUPADO ============
-const validarRackOcupado = (cb) => {
-    if (tipoMov !== 'ENTRADA') return cb();
-    if (rackDestinoRaw === 'PISO' || rackDestinoRaw === 'LOTE 6') return cb();
+        // ============ VALIDACIÓN DE UBICACIÓN (solo ENTRADA a rack) ============
+        // 1) Bloqueo duro: si Rack + Nivel + Lado + Posición ya tiene una tarima con piezas -> 409 POSICION_OCUPADA.
+        //    No se puede saltar con confirmar_rack_ocupado.
+        // 2) Aviso suave (el de antes): si el lado tiene OTRAS tarimas en otras posiciones -> 409 RACK_OCUPADO,
+        //    el operador confirma y se reenvía con confirmar_rack_ocupado = true.
+        // La ocupación sale del inventario vivo (calcularInventario), así que las tarimas que ya
+        // salieron o se reubicaron no cuentan.
+        const validarUbicacionEntrada = (cb) => {
+            if (!entradaARack) return cb();
+            const coord = normalizarCoordenada(rackDestinoFinal, nivelDestinoFinal, ladoDestinoFinal, posDestinoFinal);
 
-    const rackLimpio = rackDestinoRaw.replace(/^RACK\s*/i, '').replace(/^R\s*/i, '').trim();
-    const nivelLimpio = String(nivelDestinoFinal).trim();
-    const ladoLimpio = String(ladoDestinoFinal || '').toUpperCase().trim();
-    const ladoBusqueda = ladoLimpio.includes('IZQ') ? '%IZQ%'
-                      : ladoLimpio.includes('DER') ? '%DER%'
-                      : ladoLimpio.includes('AMBOS') ? '%AMBOS%'
-                      : `%${ladoLimpio}%`;
+            cargarComponentesPorMovimiento((compsPorMov) => db.query(
+                'SELECT * FROM movimientos ORDER BY fecha_hora ASC, 1 ASC', (err, filas) => {
+                if (err) {
+                    console.error("Error validando ubicación:", err.message);
+                    return res.status(500).json({ success: false, error: 'No se pudo verificar si la posición está libre. Intenta de nuevo.' });
+                }
+                const enLado = tarimasEnLado(calcularInventario(filas || [], compsPorMov), coord);
+                const enPosicion = enLado.filter(t => t.p === coord.p);
+                const ubicTxt = `Rack ${coord.r}, Nivel ${coord.n}, Lado ${coord.l}`;
 
-    const sqlCheck = `
-        SELECT COUNT(*) AS ocupados
-        FROM movimientos
-        WHERE tipo_movimiento IN ('ENTRADA','REUBICACION')
-          AND rack = ?
-          AND nivel = ?
-          AND (UPPER(lado) LIKE ? OR UPPER(lado) LIKE '%AMBOS%' OR UPPER(lado) LIKE '%MANGA%')
-    `;
+                if (enPosicion.length > 0) {
+                    const proyectos = [...new Set(enPosicion.map(t => t.proyecto))];
+                    return res.status(409).json({
+                        success: false,
+                        error: 'POSICION_OCUPADA',
+                        detalle: `La posición ${coord.p} (${ubicTxt}) ya está ocupada por ${proyectos.join(', ')}. Elige otra.`,
+                        rack: coord.r, nivel: coord.n, lado: coord.l, posicion: coord.p, ocupada_por: proyectos
+                    });
+                }
 
-    db.query(sqlCheck, [rackLimpio, nivelLimpio, ladoBusqueda], (err, filas) => {
-        if (err) {
-            console.error("Error validando rack ocupado:", err.message);
-            return cb();
-        }
-        const ocupados = (filas && filas[0] && filas[0].ocupados) || 0;
-        if (ocupados > 0 && !data.confirmar_rack_ocupado) {
-            return res.status(409).json({
-                success: false,
-                error: 'RACK_OCUPADO',
-                detalle: `El Rack ${rackLimpio}, Nivel ${nivelLimpio}, Lado ${ladoLimpio} ya tiene ${ocupados} tarima(s) registrada(s).`,
-                rack: rackLimpio, nivel: nivelLimpio, lado: ladoLimpio, ocupados
-            });
-        }
-        cb();
-    });
-};
+                const posicionesOcupadas = [...new Set(enLado.map(t => t.p))];
+                if (posicionesOcupadas.length > 0 && !data.confirmar_rack_ocupado) {
+                    return res.status(409).json({
+                        success: false,
+                        error: 'RACK_OCUPADO',
+                        detalle: `El ${ubicTxt} ya tiene ${posicionesOcupadas.length} tarima(s) en las posiciones ${posicionesOcupadas.join(', ')}.`,
+                        rack: coord.r, nivel: coord.n, lado: coord.l, ocupados: posicionesOcupadas.length
+                    });
+                }
+                cb();
+            }));
+        };
 
         const sqlInsert = `
             INSERT INTO movimientos 
@@ -504,7 +563,7 @@ const validarRackOcupado = (cb) => {
             nombreOperadorVal
         ];
 
-        validarRackOcupado(() => {
+        validarUbicacionEntrada(() => {
             if (!componentesTarima) {
                 return db.query(sqlInsert, valoresInsert, (err, resultado) => {
                     if (err) {
