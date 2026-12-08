@@ -466,14 +466,27 @@ app.get('/api/personal', (req, res) => {
 });
 
 
-    // Heartbeat: el frontend lo llama cada 45s
+// Normaliza nombres: mayúsculas, sin espacios al inicio/fin y sin espacios dobles
+const normalizarNombre = (n) => String(n || '').toUpperCase().replace(/\s+/g, ' ').trim();
+
+// Heartbeat: el frontend lo llama cada 45s
 app.post('/api/personal/heartbeat', (req, res) => {
     if (!db) return res.json({ ok: false });
-    const nombre = (req.body?.nombre || '').toUpperCase().trim();
+    const nombre = normalizarNombre(req.body?.nombre);
     if (!nombre) return res.json({ ok: false });
-        db.query("UPDATE operadores SET last_seen = NOW() WHERE UPPER(nombre) LIKE ?", [`%${nombre}%`], (err) => {
-                    if (err) console.error("heartbeat error:", err.message);
-        res.json({ ok: !err });
+    // 1. Coincidencia exacta ignorando espacios sobrantes en la BD
+    db.query("UPDATE operadores SET last_seen = NOW() WHERE UPPER(TRIM(nombre)) = ?", [nombre], (err, r) => {
+        if (err) {
+            console.error("heartbeat error:", err.message);
+            return res.json({ ok: false });
+        }
+        if (r && r.affectedRows > 0) return res.json({ ok: true });
+        // 2. Respaldo: nombres con espacios dobles internos en la BD
+        db.query("UPDATE operadores SET last_seen = NOW() WHERE UPPER(TRIM(nombre)) LIKE ?",
+            [`%${nombre.split(' ').join('%')}%`], (err2, r2) => {
+            if (err2) console.error("heartbeat error:", err2.message);
+            res.json({ ok: !err2 && !!r2 && r2.affectedRows > 0 });
+        });
     });
 });
 
@@ -481,16 +494,26 @@ app.post('/api/personal/heartbeat', (req, res) => {
 // Lista de en línea: quienes pingearon en los últimos 2 minutos
 app.get('/api/personal/online', (req, res) => {
     if (!db) return res.json([]);
+    // SELECT * para no depender de si la columna se llama 'id' o 'id_operador'
     const sql = `
-        SELECT id_operador AS id, UPPER(TRIM(nombre)) AS nombre, rol, turno, last_seen
+        SELECT *, UPPER(TRIM(nombre)) AS nombre_limpio
         FROM operadores
         WHERE last_seen IS NOT NULL
           AND last_seen >= (NOW() - INTERVAL 2 MINUTE)
         ORDER BY last_seen DESC
     `;
     db.query(sql, (err, filas) => {
-        if (err) return res.json([]);
-        res.json(filas || []);
+        if (err) {
+            console.error("online error:", err.message);
+            return res.json([]);
+        }
+        res.json((filas || []).map(op => ({
+            id: op.id_operador || op.id || null,
+            nombre: normalizarNombre(op.nombre_limpio || op.nombre),
+            rol: op.rol || '',
+            turno: op.turno || '',
+            last_seen: op.last_seen
+        })));
     });
 });
 
