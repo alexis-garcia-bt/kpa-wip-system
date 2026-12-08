@@ -2057,8 +2057,8 @@ async function cargarPersonalEnLinea() {
             const proyCat = (catalogo || []).find(c => String(c.id || '').toUpperCase() === base);
             let nombreProyecto = proyCat ? String(proyCat.desc || '') : '';
             nombreProyecto = nombreProyecto.replace(new RegExp('^' + base.split('.')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\.\\d+)?\\s*', 'i'), '').trim();
-            const tienePrefijo = base.startsWith('EXP00');
-            const numeroProyecto = tienePrefijo ? base.slice(5) : base;
+            // Número completo (EXP00260.1), sin subrayado; la letra baja si la clave es larga para que quepa
+            const tamProyecto = base.length <= 8 ? 88 : base.length <= 10 ? 76 : base.length <= 12 ? 64 : 50;
 
             // Operador sin el rol entre paréntesis: "JUAN SANCHEZ (MONTACARGUISTA)" -> "JUAN SANCHEZ"
             const operador = String(item.personal || item.nombre_operador || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
@@ -2128,11 +2128,9 @@ async function cargarPersonalEnLinea() {
     .datos .doscol > div + div { border-left: 2px solid #000; }
 
     /* Proyecto */
-    .proyecto { height: 1.53in; border-top: 2px solid #000; display: flex; flex-direction: column; justify-content: center; padding: 0 0.6in; }
-    .exp { display: flex; align-items: baseline; font-weight: 900; font-size: 84pt; line-height: 0.95; white-space: nowrap; }
-    .exp .num { flex: 1; min-width: 2.6in; border-bottom: 0.1in solid #000; padding-left: 0.05in; }
-    .exp.sin-prefijo .num { font-size: 64pt; }
-    .nombre-proy { margin-top: 0.06in; font-size: 14pt; font-weight: bold; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .proyecto { height: 1.53in; border-top: 2px solid #000; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 0 0.3in; }
+    .exp { font-weight: 900; font-size: ${tamProyecto}pt; line-height: 1; white-space: nowrap; text-align: center; text-decoration: none; }
+    .nombre-proy { max-width: 100%; margin-top: 0.06in; font-size: 14pt; font-weight: bold; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
     /* Componente y cantidad */
     .componente { height: 1.59in; border-top: 2px solid #000; display: flex; flex-direction: column; justify-content: center; align-items: center;
@@ -2142,7 +2140,8 @@ async function cargarPersonalEnLinea() {
     .cantidad { height: 1.53in; border-top: 2px solid #000; display: flex; flex-direction: column; align-items: center; justify-content: center;
                 padding: 0.04in 0.3in; overflow: hidden; }
     .cantidad .total { display: flex; align-items: baseline; font-weight: 900; font-size: 84pt; line-height: 1; }
-    .cantidad.con-desglose .total { font-size: 66pt; }
+    .cantidad.con-desglose .total { font-size: 76pt; }
+    .componente .comp-linea { text-align: center; }
     .cantidad .total small { font-size: 30pt; margin-left: 0.15in; }
     .cantidad .desglose { margin-top: 0.06in; font-size: ${tamDesglose}pt; font-weight: bold; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
 
@@ -2151,8 +2150,8 @@ async function cargarPersonalEnLinea() {
     .pie-izq { width: 5.88in; border-right: 2px solid #000; display: flex; flex-direction: column; }
     .pie-der { flex: 1; display: flex; flex-direction: column; }
     .pie .franja:first-child { border-top: none; }
-    .nombre { height: 0.73in; border-top: 2px solid #000; padding: 0.03in 0.03in; font-weight: bold; font-size: 15pt; }
-    .nombre .valor { display: block; text-align: center; font-size: 20pt; margin-top: 0.03in; }
+    .nombre { height: 0.73in; border-top: 2px solid #000; padding: 0.03in 0.05in; font-weight: bold; font-size: 12pt; display: flex; flex-direction: column; }
+    .nombre .valor { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 22pt; line-height: 1; white-space: nowrap; overflow: hidden; }
     .fecha { height: 0.73in; display: flex; border-top: 2px solid #000; }
     .fecha .lbl { width: 1.79in; border-right: 2px solid #000; font-weight: bold; font-size: 13pt; }
     .fecha .val { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; font-weight: bold; }
@@ -2188,7 +2187,7 @@ async function cargarPersonalEnLinea() {
 
     <div class="franja verde">PROYECTO</div>
     <div class="proyecto">
-      <div class="exp${tienePrefijo ? '' : ' sin-prefijo'}">${tienePrefijo ? 'EXP00' : ''}<span class="num">${e(numeroProyecto)}</span></div>
+      <div class="exp">${e(base)}</div>
       <div class="nombre-proy">${e(nombreProyecto)}</div>
     </div>
 
