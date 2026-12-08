@@ -315,10 +315,6 @@
         gap: 10px !important;
     }
 
-    /* Evita el área negra al cambiar entrada/salida/reubicación */
-    #stepOperacion .card {
-        overflow: visible !important;
-    }
 }
 
     /* ESTILOS DEL MAPA VISUAL DE RACKS */
@@ -594,9 +590,30 @@ body { min-height: 100dvh; }
 }
 
 /* Evita líneas negras al cambiar ENTRADA/SALIDA/REUBICACIÓN */
+#stepOperacion,
 #formMovimiento {
     background-color: var(--bg-panel) !important;
+}
+#formMovimiento {
     border: none;
+    margin: 0;
+    padding: 0;
+}
+
+@media screen and (max-width: 768px) {
+    /* Sin animación de layout dentro del formulario: el 'transition: all' global
+       deja franjas sin repintar en celular al mostrar/ocultar bloques */
+    #stepOperacion,
+    #stepOperacion * {
+        transition-property: color, background-color, border-color, opacity !important;
+    }
+    /* La tarjeta en su propia capa y con sombra ligera: se repinta completa */
+    #stepOperacion {
+        overflow: visible !important;
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5) !important;
+        transform: translateZ(0);
+        backface-visibility: hidden;
+    }
 }
 
 /* Fix mapa 2D en móvil */
