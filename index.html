@@ -545,8 +545,8 @@
         /* ==========================================================
            DISEÑO DE RACKS FÍSICOS (ELEVACIÓN 4 NIVELES X 2 LADOS)
            ========================================================== */
-        /* Mapa 2D: tarjetas modernas. Sin backdrop-filter ni animaciones infinitas
-           (provocan franjas negras al repintar en celular). */
+        /* Mapa 2D: tarjetas modernas. Sin backdrop-filter; las únicas animaciones son
+           los pulsos de los slots, solo con transform/opacity (ver más abajo). */
         .racks-tablero-grid {
             display: grid;
             grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
@@ -598,14 +598,58 @@
         }
 
         .slot-celda {
-            height: 30px;
+            position: relative;
+            height: 32px;
             border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #ffffff;
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 0.3px;
+            line-height: 1;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+            user-select: none;
         }
 
-        /* SEMÁFORO DE 3 ESTADOS */
-        .slot-verde { background-color: #22c55e !important; }  /* 100% LIBRE */
-        .slot-naranja { background-color: #fb923c !important; } /* TIENE MATERIAL, CABE OTRA TARIMA */
+        /* SEMÁFORO DE 3 ESTADOS (colores originales) */
+        .slot-verde { background-color: #10b981 !important; }  /* LIBRE: estático */
+        .slot-naranja { background-color: #f59e0b !important; } /* PARCIAL: cabe otra tarima */
         .slot-rojo { background-color: #ef4444 !important; }    /* LLENO AL TOPE */
+
+        /* Pulso: solo un anillo (::after) que anima transform y opacity, que el navegador
+           compone en GPU sin repintar la página. No se anima box-shadow ni layout, porque
+           eso traía de vuelta las líneas negras en celular. */
+        .slot-rojo::after,
+        .slot-naranja::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            pointer-events: none;
+            will-change: transform, opacity;
+        }
+        .slot-rojo::after {
+            border: 2px solid #ef4444;
+            animation: latido-lleno 1.6s ease-out infinite;
+        }
+        .slot-naranja::after {
+            border: 2px solid #f59e0b;
+            animation: latido-parcial 2.8s ease-out infinite;
+        }
+        @keyframes latido-lleno {
+            0%   { transform: scale(1);    opacity: 0.9; }
+            100% { transform: scale(1.22); opacity: 0; }
+        }
+        @keyframes latido-parcial {
+            0%   { transform: scale(1);    opacity: 0.45; }
+            100% { transform: scale(1.1);  opacity: 0; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .slot-rojo::after, .slot-naranja::after { animation: none; }
+        }
 
         .rack-modulo-resumen {
             margin-top: auto;
@@ -1085,12 +1129,12 @@ body { min-height: 100dvh; }
                         <div class="leyenda-racks-titulo">Toca un rack para ver sus piezas y proyectos por nivel. Cada cuadrito es un lugar (nivel y lado).</div>
                         <div class="leyenda-racks-items">
                             <div class="leyenda-item">
-                                <span class="leyenda-icono" style="background: #22c55e;">✓</span>
+                                <span class="leyenda-icono" style="background: #10b981;">✓</span>
                                 <span class="leyenda-texto"><strong>Libre</strong><span>Sin tarimas</span></span>
                             </div>
                             <div class="leyenda-item">
-                                <span class="leyenda-icono" style="background: #fb923c;">+</span>
-                                <span class="leyenda-texto"><strong>Con espacio</strong><span>Cabe otra tarima</span></span>
+                                <span class="leyenda-icono" style="background: #f59e0b;">+</span>
+                                <span class="leyenda-texto"><strong>Parcial</strong><span>Hay material, cabe otra tarima</span></span>
                             </div>
                             <div class="leyenda-item">
                                 <span class="leyenda-icono" style="background: #ef4444;">✕</span>
@@ -1782,7 +1826,8 @@ async function cargarPersonalEnLinea() {
                             }
                         }
 
-                        htmlSlots += `<div class="slot-celda ${claseColor}" title="Nivel ${nivel} - Lado ${lado}"></div>`;
+                        const etiquetaSlot = claseColor === 'slot-rojo' ? 'Lleno' : (claseColor === 'slot-naranja' ? 'Parcial' : 'Libre');
+                        htmlSlots += `<div class="slot-celda ${claseColor}" title="Nivel ${nivel} - Lado ${lado}: ${etiquetaSlot}">${etiquetaSlot}</div>`;
                     });
                 });
 
