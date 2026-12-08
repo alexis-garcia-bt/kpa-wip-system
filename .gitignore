@@ -1,0 +1,4 @@
+# Variables de entorno con credenciales (nunca subir)
+.env
+.env.*
+!.env.example

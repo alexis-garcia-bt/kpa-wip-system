@@ -4,6 +4,19 @@
  * Versión Final 11.0.0 - Soporte para Fecha de Proceso y Control de Racks
  
  */ 
+// Carga el archivo .env en desarrollo local (en Render las variables vienen del panel).
+try {
+    process.loadEnvFile();
+} catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+}
+
+const faltantes = ['DB_HOST', 'DB_USER', 'DB_PASSWORD', 'DB_NAME'].filter((v) => !process.env[v]);
+if (faltantes.length) {
+    console.error(' [KPA Configuración]: Faltan variables de entorno: ' + faltantes.join(', '));
+    process.exit(1);
+}
+
 const express = require('express');
 const mysql = require('mysql2');
 const cors = require('cors');
@@ -12,13 +25,14 @@ const app = express();
 app.use(express.json());
 app.use(cors());
 
-app.use(express.static(__dirname));
+app.use(express.static(__dirname, { dotfiles: 'ignore' }));
+// Las credenciales se leen de variables de entorno (archivo .env en local, panel de Render en producción).
 const dbConfig = {
-    host: 'blrlso7apd6u8ura9jhp-mysql.services.clever-cloud.com',
-    user: 'ud8kufsf7k8ovhp8',
-    password: 'fujMvI1T9ZBMUjQ8TPTC',
-    database: 'blrlso7apd6u8ura9jhp',
-    port: 3306,
+    host: process.env.DB_HOST,
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    database: process.env.DB_NAME,
+    port: Number(process.env.DB_PORT) || 3306,
     ssl: { rejectUnauthorized: false },
     connectTimeout: 20000,
     waitForConnections: true,
