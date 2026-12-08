@@ -235,7 +235,7 @@
         .inv-componentes li b { color: var(--warning); white-space: nowrap; }
 
         /* Inventario: encabezados en 2 líneas para que la columna "Etiqueta" quepa sin scroll */
-        table:has(#tablaUbicacionBody) th { white-space: normal; }
+        table:has(#tablaUbicacionBody) th, table:has(#tablaLote6Body) th, table:has(#tablaPisoBody) th { white-space: normal; }
 
         table { width: 100%; border-collapse: separate; border-spacing: 0; margin-top: 15px; font-size: 13.5px; }
         th, td { padding: 14px 16px; border-bottom: 1px solid var(--border-color); text-align: left; vertical-align: middle; }
@@ -1158,10 +1158,11 @@ body { min-height: 100dvh; }
                                     <th>Referencia / Nota en Piso</th>
                                     <th>Personal</th>
                                     <th>Fechas (Registro / Proceso)</th>
+                                    <th style="text-align: center;">Etiqueta</th>
                                 </tr>
                             </thead>
                             <tbody id="tablaLote6Body">
-                                <tr><td colspan="5" style="text-align: center; color: var(--text-muted);">Consultando Lote 6...</td></tr>
+                                <tr><td colspan="6" style="text-align: center; color: var(--text-muted);">Consultando Lote 6...</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -1246,10 +1247,11 @@ body { min-height: 100dvh; }
                                     <th>Referencia en Piso (Pasillo/Zona)</th>
                                     <th>Operador</th>
                                     <th>Fechas (Registro / Proceso)</th>
+                                    <th style="text-align: center;">Etiqueta</th>
                                 </tr>
                             </thead>
                             <tbody id="tablaPisoBody">
-                                <tr><td colspan="5" style="text-align: center; color: var(--text-muted);">Consultando material en suelo...</td></tr>
+                                <tr><td colspan="6" style="text-align: center; color: var(--text-muted);">Consultando material en suelo...</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -1990,6 +1992,31 @@ async function cargarPersonalEnLinea() {
         // Solo lee datos ya cargados: no toca BD ni la lógica del inventario.
         // ====================================================================
         let filasInventarioVisibles = [];
+        let filasLote6Visibles = [];
+        let filasPisoVisibles = [];
+
+        // Texto de ubicación para la etiqueta (arriba de "DOBLE AQUÍ")
+        //   Rack:       "Ubicación: Rack 7, Nivel 2, Lado Izquierdo, Posición 1"
+        //   Lote 6/Piso: "Ubicación: Lote 6 (Referencia: PASILLO 3)"
+        function textoUbicacionEtiqueta(item) {
+            const ubi = String(item.ubicacion_destino || '');
+            const rack = String(item.rack || '').toUpperCase();
+            const ref = (ubi.match(/Ref:\s*(.+)$/i) || [])[1];
+            const esLote6 = rack === 'LOTE 6' || /LOTE 6/i.test(ubi);
+            const esPiso = !esLote6 && (rack === 'PISO' || /^PISO\b|PISO TEMPORAL|SUELO/i.test(ubi));
+            if (esLote6 || esPiso) {
+                const nombre = esLote6 ? 'Lote 6' : 'Piso Temporal';
+                const nota = (ref || '').trim();
+                return `Ubicación: ${nombre}${nota ? ` (Referencia: ${nota})` : ''}`;
+            }
+            const capital = t => t.charAt(0) + t.slice(1).toLowerCase();
+            if (item.clave_ubicacion) {
+                const [r, n, l, p] = item.clave_ubicacion.split('__');
+                const lado = l.startsWith('AMB') ? 'Ambos lados' : `Lado ${capital(l)}`;
+                return `Ubicación: Rack ${r.replace(/^RACK\s*/, '')}, Nivel ${n.replace(/^NIVEL\s*/, '')}, ${lado}, Posición ${p.replace(/^POS\s*/, '')}`;
+            }
+            return ubi ? `Ubicación: ${ubi}` : '';
+        }
         let catalogoProyectosEtiqueta = null;
 
         async function obtenerCatalogoEtiqueta() {
@@ -2033,8 +2060,9 @@ async function cargarPersonalEnLinea() {
             return 3;
         }
 
-        async function imprimirEtiquetaWIP(idx) {
-            const item = filasInventarioVisibles[idx];
+        async function imprimirEtiquetaWIP(idx, origen) {
+            const lista = origen === 'lote6' ? filasLote6Visibles : origen === 'piso' ? filasPisoVisibles : filasInventarioVisibles;
+            let item = lista[idx];
             if (!item) return;
 
             // Se abre en el clic para que el navegador no la bloquee como pop-up
@@ -2046,6 +2074,16 @@ async function cargarPersonalEnLinea() {
             ventana.document.write('<p style="font-family: Arial, sans-serif; padding: 20px;">Generando etiqueta WIP...</p>');
 
             const catalogo = await obtenerCatalogoEtiqueta();
+
+            // Lote 6 / Piso muestran una fila por componente: se arma la tarima completa de esa ubicación
+            if (!item.componentes) {
+                const baseFila = separarProyectoComponente(item.proyecto, catalogo).base;
+                const claveFila = item.clave_ubicacion || String(item.ubicacion_destino || '').toUpperCase().trim();
+                item = agruparInventarioPorTarima(listaInventarioGlobal).find(g => g.proyecto_base === baseFila &&
+                           (g.clave_ubicacion || String(g.ubicacion_destino || '').toUpperCase().trim()) === claveFila)
+                       || agruparInventarioPorTarima([item])[0];
+            }
+            const ubicacionTexto = textoUbicacionEtiqueta(item);
             // La fila ya es una tarima agrupada (agruparInventarioPorTarima): trae sus componentes
             const base = item.proyecto_base || separarProyectoComponente(item.proyecto, catalogo).base;
             const componentes = (item.componentes || []).map(c => ({ nombre: c.nombre, piezas: parseInt(c.piezas, 10) || 0 }));
@@ -2110,9 +2148,11 @@ async function cargarPersonalEnLinea() {
               border-top: 2px solid #000; display: flex; align-items: center; justify-content: center; }
 
     /* Doble aquí */
-    .doble { height: 1.51in; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 0.01in;
+    .doble { position: relative; height: 1.51in; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 0.01in;
              font-weight: bold; font-size: 12.5pt; white-space: nowrap; overflow: hidden; }
     .doble .puntos { letter-spacing: 1px; }
+    .ubicacion-top { position: absolute; left: 0.2in; right: 0.2in; bottom: 0.32in; text-align: center;
+                     font-size: 13pt; font-weight: bold; line-height: 1.25; overflow-wrap: anywhere; }
 
     /* Encabezado */
     .encabezado { height: 1.32in; border-top: 3px solid #000; }
@@ -2170,7 +2210,7 @@ async function cargarPersonalEnLinea() {
 <body>
 <div class="hoja">
   <div class="marco">
-    <div class="doble"><span class="puntos">...................................................</span>DOBLE AQUÍ<span class="puntos">...................................................</span></div>
+    <div class="doble">${ubicacionTexto ? `<div class="ubicacion-top">${e(ubicacionTexto)}</div>` : ''}<span class="puntos">...................................................</span>DOBLE AQUÍ<span class="puntos">...................................................</span></div>
 
     <div class="fila encabezado" style="border-top-width: 3px;">
       <div class="celda logo"><img src="${e(logoUrl)}" alt="KPA"></div>
@@ -3719,12 +3759,13 @@ document.addEventListener('click', (e) => {
             });
 
             if (filtrados.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">No hay material registrado en Lote 6 actualmente.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted);">No hay material registrado en Lote 6 actualmente.</td></tr>`;
                 return;
             }
 
             tbody.innerHTML = '';
-            filtrados.forEach(item => {
+            filasLote6Visibles = filtrados; // Lo usa el botón "Imprimir"
+            filtrados.forEach((item, idx) => {
                 let fProc = item.fecha_proceso ? String(item.fecha_proceso).split('T')[0] : 'N/A';
                 let fReg = item.fecha_hora ? String(item.fecha_hora).split('T')[0] : 'Reciente';
 
@@ -3745,6 +3786,12 @@ document.addEventListener('click', (e) => {
                         <td>
                             <div><strong>Reg:</strong> ${fReg}</div>
                             <small style="color: var(--kpa-green); font-weight: bold;">F. Proceso: ${fProc}</small>
+                        </td>
+                        <td style="text-align: center;">
+                            <button type="button" class="btn-imprimir-etiqueta" onclick="imprimirEtiquetaWIP(${idx}, 'lote6')" title="Imprimir hoja de identificación WIP (FR-PRO-01)">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+                                Imprimir
+                            </button>
                         </td>
                     </tr>
                 `;
@@ -4072,12 +4119,13 @@ document.addEventListener('click', (e) => {
             });
 
             if (filtrados.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">No hay material temporal en piso actualmente.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted);">No hay material temporal en piso actualmente.</td></tr>`;
                 return;
             }
 
             tbody.innerHTML = '';
-            filtrados.forEach(item => {
+            filasPisoVisibles = filtrados; // Lo usa el botón "Imprimir"
+            filtrados.forEach((item, idx) => {
                 let fProc = item.fecha_proceso ? String(item.fecha_proceso).split('T')[0] : 'N/A';
                 let fReg = item.fecha_hora ? String(item.fecha_hora).split('T')[0] : 'Reciente';
 
@@ -4097,6 +4145,12 @@ document.addEventListener('click', (e) => {
                         <td>
                             <div><strong>Reg:</strong> ${fReg}</div>
                             <small style="color: var(--kpa-green); font-weight: bold;">F. Proceso: ${fProc}</small>
+                        </td>
+                        <td style="text-align: center;">
+                            <button type="button" class="btn-imprimir-etiqueta" onclick="imprimirEtiquetaWIP(${idx}, 'piso')" title="Imprimir hoja de identificación WIP (FR-PRO-01)">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+                                Imprimir
+                            </button>
                         </td>
                     </tr>
                 `;
