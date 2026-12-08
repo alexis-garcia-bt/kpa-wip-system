@@ -4236,13 +4236,13 @@ document.addEventListener('click', (e) => {
         const detalleComp = tarimaCompleta && t.componentes && t.componentes.length
             ? ` (${t.componentes.map(c => `${c.nombre}: ${c.piezas}`).join(', ')})`
             : '';
-        const pzas = `${t.piezas || 0}${detalleComp}`;
+        const pzas = `${t.piezas || 0}`;
         const fProc = t.fecha_proceso ? String(t.fecha_proceso).split('T')[0] : 'S/F';
 
         if (index === 0) {
-            select.innerHTML += `<option value="${index}"> [RECOMENDADA - MÁS ANTIGUA] ${ubi} | ${pzas} pzas | F. Proceso: ${fProc}</option>`;
+            select.innerHTML += `<option value="${index}"> [RECOMENDADA - MÁS ANTIGUA] ${ubi} | ${pzas} pzas${detalleComp} | F. Proceso: ${fProc}</option>`;
         } else {
-            select.innerHTML += `<option value="${index}"> ${ubi} | ${pzas} pzas | F. Proceso: ${fProc}</option>`;
+            select.innerHTML += `<option value="${index}"> ${ubi} | ${pzas} pzas${detalleComp} | F. Proceso: ${fProc}</option>`;
         }
     });
 
