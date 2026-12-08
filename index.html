@@ -1509,7 +1509,7 @@ body { min-height: 100dvh; }
 
 // Mismo criterio que el servidor: mayúsculas, sin espacios sobrantes
 function normalizarNombre(n) {
-    return String(n || '').toUpperCase().replace(/\s+/g, ' ').trim();
+    return String(n || '').trim().toUpperCase().replace(/\s+/g, ' ');
 }
 
 function iniciarHeartbeat() {
@@ -2073,7 +2073,7 @@ async function cargarPersonalEnLinea() {
     if (elemento) elemento.classList.add('active');
     
     if (pestana === 'historial') cargarHistorial();
-    if (pestana === 'personal') cargarPersonalBD();
+    if (pestana === 'personal') cargarPersonalBD().then(cargarPersonalEnLinea);
     if (pestana === 'ubicar') cargarInventarioCompleto();
     if (pestana === 'lote6') cargarLote6();
     if (pestana === 'piso') cargarPiso();
@@ -2692,6 +2692,9 @@ document.addEventListener('click', (e) => {
                     // Actualiza turno al actual del día
                     usuarioActual.turno = detectarTurnoActual();
                     aplicarSesionEnPantalla();
+                    // Con sesión recordada el primer onload corre sin usuario,
+                    // así que el latido y los puntos verdes se arrancan aquí
+                    iniciarHeartbeat();
                 } catch (e) {
                     localStorage.removeItem('kpa_usuario_activo');
                 }
