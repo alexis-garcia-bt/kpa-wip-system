@@ -415,6 +415,24 @@ app.post('/api/movimientos', (req, res) => {
         componentesTarima = lista;
     }
 
+    // SALIDA de tarima completa: trae un renglón por componente ({ proyecto: "BASE-COMPONENTE", piezas }).
+    // Se guarda como N SALIDAS normales (una por componente) en un solo INSERT, sin tocar el esquema.
+    let componentesSalida = null;
+    if (tipoMov === 'SALIDA' && data.componentes_salida !== undefined) {
+        const raw = data.componentes_salida;
+        if (!Array.isArray(raw) || raw.length === 0 || raw.length > 20) {
+            return res.status(400).json({ success: false, error: 'La salida de tarima completa debe traer entre 1 y 20 componentes.' });
+        }
+        componentesSalida = [];
+        for (const c of raw) {
+            const proy = String((c && c.proyecto) || '').toUpperCase().trim().slice(0, 120);
+            const pzas = Number(c && c.piezas);
+            if (!proy) return res.status(400).json({ success: false, error: 'Cada componente de la salida necesita su proyecto.' });
+            if (!Number.isInteger(pzas) || pzas <= 0) return res.status(400).json({ success: false, error: `Piezas inválidas para ${proy}.` });
+            componentesSalida.push({ proyecto: proy, piezas: pzas });
+        }
+    }
+
     // 1. VALIDACIÓN DE SEGURIDAD (Solo si viene un id_material explícito)
     const validarExistencia = (callback) => {
         if ((tipoMov === 'SALIDA' || tipoMov === 'REUBICACION') && (data.id_material || data.idMaterial)) {
@@ -585,6 +603,23 @@ app.post('/api/movimientos', (req, res) => {
         ];
 
         validarUbicacionEntrada(() => {
+            if (componentesSalida) {
+                // Mismo renglón que una SALIDA normal, cambiando solo proyecto y piezas por componente
+                const filasSalida = componentesSalida.map(c => {
+                    const v = valoresInsert.slice();
+                    v[3] = c.proyecto;
+                    v[4] = c.piezas;
+                    return v;
+                });
+                const sqlMulti = sqlInsert.replace(/VALUES\s*\([^)]*\)/, 'VALUES ?');
+                return db.query(sqlMulti, [filasSalida], (err, resultado) => {
+                    if (err) {
+                        console.error("Error al registrar salida de tarima:", err.message);
+                        return res.status(500).json({ success: false, error: err.message });
+                    }
+                    res.json({ success: true, id: resultado.insertId, renglones: filasSalida.length });
+                });
+            }
             if (!componentesTarima) {
                 return db.query(sqlInsert, valoresInsert, (err, resultado) => {
                     if (err) {

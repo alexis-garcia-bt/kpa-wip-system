@@ -213,6 +213,11 @@
         .tabla-movimientos .col-acciones { width: 96px; }
         .tabla-movimientos td:nth-child(3) > span, .tabla-movimientos td:nth-child(4) strong { white-space: nowrap; }
         .tabla-movimientos .rol-operador { font-size: 10.5px; font-weight: 700; letter-spacing: 0.3px; color: var(--text-muted); }
+        .trayecto { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; line-height: 1.35; }
+        .trayecto .tray-lbl { display: inline-block; min-width: 22px; font-size: 10.5px; font-weight: 800; text-transform: uppercase; color: var(--text-muted); }
+        .trayecto .tray-origen { color: var(--text-soft); font-weight: 600; }
+        .trayecto .tray-destino { color: #60a5fa; font-weight: 700; }
+        .trayecto .tray-destino-salida { color: var(--warning); font-weight: 700; }
         .celda-fechas { display: flex; flex-direction: column; gap: 10px; }
         .celda-fechas .fecha-bloque { display: flex; flex-direction: column; gap: 2px; line-height: 1.3; }
         .celda-fechas .fecha-bloque + .fecha-bloque { padding-top: 10px; border-top: 1px dashed var(--border-color); }
@@ -222,7 +227,8 @@
         .celda-fechas .fecha-val.proceso { color: var(--kpa-green); }
 
         /* Inventario agrupado por tarima: lista de componentes dentro de la celda */
-        .inv-tarima-tag { display: block; margin-top: 2px; font-size: 11px; font-weight: 700; color: var(--kpa-cyan); }
+        .inv-tarima-tag { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px; font-weight: 700; color: var(--kpa-cyan); }
+        .inv-id-mov { padding: 1px 7px; border-radius: 6px; border: 1px solid var(--border-strong); color: var(--text-muted); font-weight: 800; letter-spacing: 0.3px; }
         .inv-componentes { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; min-width: 170px; }
         .inv-componentes li { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; padding: 3px 8px;
                               border-radius: 6px; background: rgba(255, 255, 255, 0.04); }
@@ -818,6 +824,7 @@ body { min-height: 100dvh; }
                         <label for="selectComponente">Componente que se está moviendo:</label>
                         <select id="selectComponente" onchange="actualizarVistaPreviaComponente()" required style="margin-bottom: 8px;">
                             <option value="">-- SELECCIONA EL COMPONENTE --</option>
+                            <option value="__TARIMA_COMPLETA__" data-solo-salida="1" hidden disabled>TARIMA COMPLETA (TODOS SUS COMPONENTES)</option>
                             <option value="REJILLA A">REJILLA A</option>
                             <option value="REJILLA B">REJILLA B</option>
                             <option value="REJILLA C">REJILLA C</option>
@@ -1842,7 +1849,7 @@ async function cargarPersonalEnLinea() {
 
                 let g = grupos.get(clave);
                 if (!g) {
-                    g = { ...item, proyecto_base: base, piezas: 0, componentes: [] };
+                    g = { ...item, proyecto_base: base, piezas: 0, componentes: [], ids_movimiento: [] };
                     grupos.set(clave, g);
                 } else {
                     // Datos del registro más reciente de la tarima
@@ -1855,6 +1862,7 @@ async function cargarPersonalEnLinea() {
                     if (item.fecha_proceso && !g.fecha_proceso) g.fecha_proceso = item.fecha_proceso;
                 }
                 g.piezas += piezas;
+                if (item.id && !g.ids_movimiento.includes(item.id)) g.ids_movimiento.push(item.id);
                 if (componente) g.componentes.push({ nombre: componente, piezas, proyecto: item.proyecto });
             });
             return Array.from(grupos.values()).map(g => {
@@ -1894,7 +1902,8 @@ async function cargarPersonalEnLinea() {
         if (esFueraDeRacks) return false;
 
         // Busca en el proyecto base y en cada componente ("EXP0001-REJILLA A")
-        const proyecto = [item.proyecto_base, item.proyecto, ...item.componentes.map(c => `${c.proyecto} ${c.nombre}`)].join(' ').toUpperCase();
+        const proyecto = [item.proyecto_base, item.proyecto, ...item.componentes.map(c => `${c.proyecto} ${c.nombre}`),
+                          ...(item.ids_movimiento || []).map(id => `#${id}`)].join(' ').toUpperCase();
         const operador = (item.personal || item.nombre_operador || '').toUpperCase();
 
         let numRackItem = '';
@@ -1943,8 +1952,10 @@ async function cargarPersonalEnLinea() {
         const listaComponentes = item.componentes.length
             ? `<ul class="inv-componentes">${item.componentes.map(c => `<li><span>${e(c.nombre)}</span><b>${c.piezas.toLocaleString('es-MX')}</b></li>`).join('')}</ul>`
             : '';
-        const etiquetaTarima = item.componentes.length > 1
-            ? `<small class="inv-tarima-tag">Tarima · ${item.componentes.length} componentes</small>`
+        const ids = (item.ids_movimiento || []).slice().sort((a, b) => a - b);
+        const etiquetaId = ids.length ? `<span class="inv-id-mov">Mov. #${ids.join(', #')}</span>` : '';
+        const etiquetaTarima = (etiquetaId || item.componentes.length > 1)
+            ? `<small class="inv-tarima-tag">${etiquetaId}${item.componentes.length > 1 ? `Tarima · ${item.componentes.length} componentes` : ''}</small>`
             : '';
 
         tbody.innerHTML += `
@@ -2046,8 +2057,8 @@ async function cargarPersonalEnLinea() {
             const proyCat = (catalogo || []).find(c => String(c.id || '').toUpperCase() === base);
             let nombreProyecto = proyCat ? String(proyCat.desc || '') : '';
             nombreProyecto = nombreProyecto.replace(new RegExp('^' + base.split('.')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\.\\d+)?\\s*', 'i'), '').trim();
-            const tienePrefijo = base.startsWith('EXP00');
-            const numeroProyecto = tienePrefijo ? base.slice(5) : base;
+            // Número completo (EXP00260.1), sin subrayado; la letra baja si la clave es larga para que quepa
+            const tamProyecto = base.length <= 8 ? 88 : base.length <= 10 ? 76 : base.length <= 12 ? 64 : 50;
 
             // Operador sin el rol entre paréntesis: "JUAN SANCHEZ (MONTACARGUISTA)" -> "JUAN SANCHEZ"
             const operador = String(item.personal || item.nombre_operador || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
@@ -2117,11 +2128,9 @@ async function cargarPersonalEnLinea() {
     .datos .doscol > div + div { border-left: 2px solid #000; }
 
     /* Proyecto */
-    .proyecto { height: 1.53in; border-top: 2px solid #000; display: flex; flex-direction: column; justify-content: center; padding: 0 0.6in; }
-    .exp { display: flex; align-items: baseline; font-weight: 900; font-size: 84pt; line-height: 0.95; white-space: nowrap; }
-    .exp .num { flex: 1; min-width: 2.6in; border-bottom: 0.1in solid #000; padding-left: 0.05in; }
-    .exp.sin-prefijo .num { font-size: 64pt; }
-    .nombre-proy { margin-top: 0.06in; font-size: 14pt; font-weight: bold; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .proyecto { height: 1.53in; border-top: 2px solid #000; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 0 0.3in; }
+    .exp { font-weight: 900; font-size: ${tamProyecto}pt; line-height: 1; white-space: nowrap; text-align: center; text-decoration: none; }
+    .nombre-proy { max-width: 100%; margin-top: 0.06in; font-size: 14pt; font-weight: bold; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
     /* Componente y cantidad */
     .componente { height: 1.59in; border-top: 2px solid #000; display: flex; flex-direction: column; justify-content: center; align-items: center;
@@ -2131,7 +2140,8 @@ async function cargarPersonalEnLinea() {
     .cantidad { height: 1.53in; border-top: 2px solid #000; display: flex; flex-direction: column; align-items: center; justify-content: center;
                 padding: 0.04in 0.3in; overflow: hidden; }
     .cantidad .total { display: flex; align-items: baseline; font-weight: 900; font-size: 84pt; line-height: 1; }
-    .cantidad.con-desglose .total { font-size: 66pt; }
+    .cantidad.con-desglose .total { font-size: 76pt; }
+    .componente .comp-linea { text-align: center; }
     .cantidad .total small { font-size: 30pt; margin-left: 0.15in; }
     .cantidad .desglose { margin-top: 0.06in; font-size: ${tamDesglose}pt; font-weight: bold; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
 
@@ -2140,8 +2150,8 @@ async function cargarPersonalEnLinea() {
     .pie-izq { width: 5.88in; border-right: 2px solid #000; display: flex; flex-direction: column; }
     .pie-der { flex: 1; display: flex; flex-direction: column; }
     .pie .franja:first-child { border-top: none; }
-    .nombre { height: 0.73in; border-top: 2px solid #000; padding: 0.03in 0.03in; font-weight: bold; font-size: 15pt; }
-    .nombre .valor { display: block; text-align: center; font-size: 20pt; margin-top: 0.03in; }
+    .nombre { height: 0.73in; border-top: 2px solid #000; padding: 0.03in 0.05in; font-weight: bold; font-size: 12pt; display: flex; flex-direction: column; }
+    .nombre .valor { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 22pt; line-height: 1; white-space: nowrap; overflow: hidden; }
     .fecha { height: 0.73in; display: flex; border-top: 2px solid #000; }
     .fecha .lbl { width: 1.79in; border-right: 2px solid #000; font-weight: bold; font-size: 13pt; }
     .fecha .val { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; font-weight: bold; }
@@ -2177,7 +2187,7 @@ async function cargarPersonalEnLinea() {
 
     <div class="franja verde">PROYECTO</div>
     <div class="proyecto">
-      <div class="exp${tienePrefijo ? '' : ' sin-prefijo'}">${tienePrefijo ? 'EXP00' : ''}<span class="num">${e(numeroProyecto)}</span></div>
+      <div class="exp">${e(base)}</div>
       <div class="nombre-proy">${e(nombreProyecto)}</div>
     </div>
 
@@ -2549,6 +2559,16 @@ async function cargarPersonalEnLinea() {
 
     configurarModoComponentes(tipo === 'ENTRADA');
 
+    // "Tarima completa" solo existe en SALIDA
+    const optTarima = document.querySelector('#selectComponente option[value="__TARIMA_COMPLETA__"]');
+    if (optTarima) {
+        optTarima.hidden = optTarima.disabled = tipo !== 'SALIDA';
+        const selComp = document.getElementById('selectComponente');
+        if (tipo !== 'SALIDA' && selComp && selComp.value === '__TARIMA_COMPLETA__') selComp.value = '';
+    }
+    aplicarModoTarimaCompleta();
+    if (tipo === 'SALIDA') obtenerCatalogoEtiqueta();
+
     if (tipo === 'ENTRADA') {
         bloqueOrigen.style.display = 'block';
         bloqueDestino.style.display = 'block';
@@ -2655,8 +2675,18 @@ document.addEventListener('click', (e) => {
             const proyBase = document.getElementById('proyectoInput').value.trim().toUpperCase();
             const compSel = document.getElementById('selectComponente')?.value || '';
             const compOtro = (document.getElementById('inputComponenteOtro')?.value || '').trim().toUpperCase();
-            const componenteElegido = compSel === 'OTRO' ? compOtro : compSel;
+            const salidaTarimaCompleta = tipoMovimientoSeleccionado === 'SALIDA' && compSel === '__TARIMA_COMPLETA__';
+            const componenteElegido = salidaTarimaCompleta ? '' : (compSel === 'OTRO' ? compOtro : compSel);
             const proyecto = componenteElegido ? `${proyBase}-${componenteElegido}` : proyBase;
+
+            // Tarima elegida en el selector de SALIDA (si la hay)
+            const idxTarimaSalida = document.getElementById('selectTarimaSalida')?.value;
+            const tarimaSalidaSel = (tipoMovimientoSeleccionado === 'SALIDA' && idxTarimaSalida !== '' && idxTarimaSalida != null)
+                ? tarimasDisponiblesSalida[parseInt(idxTarimaSalida, 10)] : null;
+            if (salidaTarimaCompleta && !tarimaSalidaSel) {
+                alert('Selecciona qué tarima completa vas a retirar.');
+                return;
+            }
 
             // ENTRADA: la tarima puede traer varios componentes
             const esEntrada = tipoMovimientoSeleccionado === 'ENTRADA';
@@ -2675,7 +2705,13 @@ document.addEventListener('click', (e) => {
 
             const piezas = esEntrada
                 ? String(componentesTarima.reduce((acc, c) => acc + c.piezas, 0))
-                : document.getElementById('inputPiezas').value;
+                : salidaTarimaCompleta
+                    ? String(tarimaSalidaSel.piezas || 0)
+                    : document.getElementById('inputPiezas').value;
+            // SALIDA de tarima completa: un renglón de SALIDA por componente con todas sus piezas
+            const componentesSalida = (salidaTarimaCompleta && tarimaSalidaSel.componentes && tarimaSalidaSel.componentes.length)
+                ? tarimaSalidaSel.componentes.map(c => ({ proyecto: c.proyecto, piezas: c.piezas }))
+                : null;
             const fechaProceso = document.getElementById('inputFechaProceso').value;
             const ambosLados = document.getElementById('ambosLadosCheck')?.checked;
             const estadoLlenado = document.getElementById('selectCapacidadLado') ? document.getElementById('selectCapacidadLado').value : 'ESPACIO';
@@ -2717,7 +2753,8 @@ document.addEventListener('click', (e) => {
                 else if (vieneDeLote6) rackOrigenSel = 'LOTE 6';
                 else rackOrigenSel = (document.getElementById('rackOrigen')?.value || '').toUpperCase().replace('R', '').trim();
 
-                const loteEncontrado = listaInventarioGlobal.find(item => {
+                // Si eligió la tarima en el selector, se valida contra ESA tarima (y ese componente)
+                const loteEncontrado = tarimaSalidaSel || listaInventarioGlobal.find(item => {
                     const coincideProy = (item.proyecto || '').toUpperCase().trim() === proyBuscado;
                     const rackItem = (item.rack || '').toUpperCase().replace('RACK', '').replace('R', '').trim();
                     const origenLimpio = String(rackOrigenSel).toUpperCase().replace('RACK', '').replace('R', '').trim();
@@ -2735,7 +2772,9 @@ document.addEventListener('click', (e) => {
                 }
 
                 const destinoSalidaTexto = document.getElementById('destinoSalidaSelect')?.value || 'BASURA / SCRAP';
-                const confirmar = confirm(` CONFIRMACIÓN DE SALIDA:\n\n¿Estás seguro de retirar ${piezas} piezas de "${proyecto}" con destino a: ${destinoSalidaTexto}?`);
+                const confirmar = confirm(salidaTarimaCompleta
+                    ? ` CONFIRMACIÓN DE SALIDA (TARIMA COMPLETA):\n\n¿Retirar toda la tarima de "${proyBase}" (${piezas} piezas${componentesSalida ? `: ${tarimaSalidaSel.componentes.map(c => `${c.nombre} ${c.piezas}`).join(', ')}` : ''}) con destino a: ${destinoSalidaTexto}?`
+                    : ` CONFIRMACIÓN DE SALIDA:\n\n¿Estás seguro de retirar ${piezas} piezas de "${proyecto}" con destino a: ${destinoSalidaTexto}?`);
                 if (!confirmar) return;
             }
 
@@ -2745,7 +2784,8 @@ document.addEventListener('click', (e) => {
                 personal: usuarioActual.nombre ? `${usuarioActual.nombre} (${usuarioActual.rol})` : 'OPERADOR GENERAL',
                 turno: usuarioActual.turno,
                 tipo_movimiento: tipoMovimientoSeleccionado,
-                proyecto: esEntrada ? proyBase : proyecto,
+                proyecto: esEntrada ? proyBase : (salidaTarimaCompleta && !componentesSalida ? (tarimaSalidaSel.proyecto || proyBase) : proyecto),
+                ...(componentesSalida ? { componentes_salida: componentesSalida } : {}),
                 proyecto_base: proyBase,
                 piezas: piezas,
                 ...(esEntrada ? { componentes: componentesTarima } : {}),
@@ -2864,6 +2904,20 @@ document.addEventListener('click', (e) => {
             }
         }
 
+        // "Procedencia: PRODUCCION" -> "PRODUCCIÓN"; "Retirado de: RACK 3, Nivel: 2, Lado: IZQUIERDO, Pos: 1" -> "RACK 3, Nivel 2, IZQUIERDO, Pos. 1"
+        function limpiarTextoUbicacion(txt) {
+            let t = String(txt || '').trim();
+            if (!t || t.toUpperCase() === 'N/A') return '';
+            t = t.replace(/^(Procedencia|Retirado de|Destino Externo):\s*/i, '')
+                 .replace(/RACK\s*R(?=\d)/gi, 'RACK ')
+                 .replace(/Nivel:\s*N?/gi, 'Nivel ')
+                 .replace(/Lado:\s*/gi, '')
+                 .replace(/Pos:\s*/gi, 'Pos. ')
+                 .replace(/\s*\|\s*/g, ', ')
+                 .replace(/\bPRODUCCION\b/g, 'PRODUCCIÓN');
+            return t;
+        }
+
         function aplicarFiltrosHistorial() {
             const tbody = document.getElementById('tablaHistorialBody');
             if (!tbody) return;
@@ -2922,14 +2976,14 @@ document.addEventListener('click', (e) => {
             filtrados.forEach(item => {
                 const esSalida = (item.tipo_movimiento || '').toUpperCase() === 'SALIDA';
 
-                let textoLimpio = (item.ubicacion_destino || 'N/A')
-                    .replace(/RACK\s*R/gi, 'RACK ')
-                    .replace(/Nivel:\s*N/gi, 'Nivel ')
-                    .replace(/Pos:\s*/gi, 'Posición ');
-
-                let detalleUbicacion = esSalida
-                    ? `<span style="color: var(--danger); font-weight: bold;">SALIDA</span> → <strong style="color: var(--warning);">${item.ubicacion_destino || 'BASURA / SCRAP'}</strong>`
-                    : `<strong style="color: #60a5fa; font-size: 13px;">${textoLimpio}</strong>`;
+                // Trayecto completo: De (origen) → A (destino), para ENTRADA, SALIDA y REUBICACIÓN
+                const origenTxt = limpiarTextoUbicacion(item.ubicacion_origen) || 'SIN REGISTRO';
+                const destinoTxt = limpiarTextoUbicacion(item.ubicacion_destino) || (esSalida ? 'BASURA / SCRAP' : 'N/A');
+                const detalleUbicacion = `
+                    <div class="trayecto">
+                        <div><span class="tray-lbl">De:</span> <span class="tray-origen">${escaparHtmlEtiqueta(origenTxt)}</span></div>
+                        <div><span class="tray-lbl">A:</span> <span class="${esSalida ? 'tray-destino-salida' : 'tray-destino'}">${escaparHtmlEtiqueta(destinoTxt)}</span></div>
+                    </div>`;
 
                 const operadorReal = item.nombre_operador || item.personal || 'Operador KPA';
                 const piezasReal = item.piezas ? `${item.piezas} pzas` : 'N/A';
@@ -3731,6 +3785,8 @@ document.addEventListener('click', (e) => {
             const sel = document.createElement('select');
             sel.className = 'comp-select';
             sel.innerHTML = base.innerHTML;
+            sel.querySelectorAll('[data-solo-salida]').forEach(o => o.remove()); // "Tarima completa" es solo para SALIDA
+            sel.value = '';
             sel.required = true;
             sel.style.cssText = 'flex: 2 1 160px; margin: 0;';
 
@@ -3823,8 +3879,12 @@ document.addEventListener('click', (e) => {
             }
 
             const compFinal = sel.value === 'OTRO' ? (inputOtro?.value.trim().toUpperCase() || '') : sel.value;
+            aplicarModoTarimaCompleta();
 
-            if (proy && compFinal) {
+            if (proy && compFinal === '__TARIMA_COMPLETA__') {
+                vista.style.display = 'block';
+                vista.innerHTML = `Se retirará la <span style="color: #fff; font-size: 13px;">tarima completa de ${escaparHtmlEtiqueta(proy)}</span> con todos sus componentes.`;
+            } else if (proy && compFinal) {
                 vista.style.display = 'block';
                 vista.innerHTML = `Identificador oficial: <span style="color: #fff; font-size: 13px;">${proy}-${compFinal}</span>`;
             } else {
@@ -3840,6 +3900,19 @@ document.addEventListener('click', (e) => {
     }
 
 
+        }
+
+        // SALIDA de tarima completa: las piezas salen solas del total de la tarima elegida
+        function esSalidaTarimaCompleta() {
+            return tipoMovimientoSeleccionado === 'SALIDA' && document.getElementById('selectComponente')?.value === '__TARIMA_COMPLETA__';
+        }
+        function aplicarModoTarimaCompleta() {
+            const grupoPzas = document.getElementById('grupoPiezasSimple');
+            const pzas = document.getElementById('inputPiezas');
+            if (!grupoPzas || !pzas || tipoMovimientoSeleccionado === 'ENTRADA') return;
+            const completa = esSalidaTarimaCompleta();
+            grupoPzas.style.display = completa ? 'none' : 'block';
+            pzas.required = !completa;
         }
 
         // Si cambian el texto del proyecto, también se actualiza la vista previa
@@ -4111,7 +4184,8 @@ document.addEventListener('click', (e) => {
     const proyBase = (document.getElementById('proyectoInput')?.value || '').trim().toUpperCase();
     const compSel = (document.getElementById('selectComponente')?.value || '').trim().toUpperCase();
     const compOtro = (document.getElementById('inputComponenteOtro')?.value || '').trim().toUpperCase();
-    const componenteElegido = compSel === 'OTRO' ? compOtro : compSel;
+    const tarimaCompleta = compSel === '__TARIMA_COMPLETA__';
+    const componenteElegido = tarimaCompleta ? '' : (compSel === 'OTRO' ? compOtro : compSel);
     const proyBuscado = componenteElegido ? `${proyBase}-${componenteElegido}` : proyBase;
 
     if (!select) return;
@@ -4122,8 +4196,12 @@ document.addEventListener('click', (e) => {
         return;
     }
 
-    // 2. Filtra con coincidencia EXACTA (para que no mezcle Rejilla F con Rejilla A ni otros proyectos)
-    tarimasDisponiblesSalida = (listaInventarioGlobal || []).filter(item => {
+    // 2. Filtra con coincidencia EXACTA (para que no mezcle Rejilla F con Rejilla A ni otros proyectos).
+    //    Tarima completa: usa las tarimas agrupadas (todos los componentes de una misma posición).
+    tarimasDisponiblesSalida = tarimaCompleta
+        ? agruparInventarioPorTarima(listaInventarioGlobal).filter(t => (t.piezas || 0) > 0 &&
+              (String(t.proyecto_base || '').toUpperCase() === proyBase || String(t.proyecto || '').toUpperCase() === proyBase))
+        : (listaInventarioGlobal || []).filter(item => {
         const pItem = (item.proyecto || '').toUpperCase().trim();
         const pzas = parseInt(item.piezas !== undefined ? item.piezas : item.cantidad, 10) || 0;
         
@@ -4154,13 +4232,16 @@ document.addEventListener('click', (e) => {
 
     tarimasDisponiblesSalida.forEach((t, index) => {
         const ubi = (t.ubicacion_destino || t.rack || 'UBICACIÓN').replace(/RACK\s*R/gi, 'RACK ');
-        const pzas = t.piezas || 0;
+        const detalleComp = tarimaCompleta && t.componentes && t.componentes.length
+            ? ` (${t.componentes.map(c => `${c.nombre}: ${c.piezas}`).join(', ')})`
+            : '';
+        const pzas = `${t.piezas || 0}`;
         const fProc = t.fecha_proceso ? String(t.fecha_proceso).split('T')[0] : 'S/F';
 
         if (index === 0) {
-            select.innerHTML += `<option value="${index}"> [RECOMENDADA - MÁS ANTIGUA] ${ubi} | ${pzas} pzas | F. Proceso: ${fProc}</option>`;
+            select.innerHTML += `<option value="${index}"> [RECOMENDADA - MÁS ANTIGUA] ${ubi} | ${pzas} pzas${detalleComp} | F. Proceso: ${fProc}</option>`;
         } else {
-            select.innerHTML += `<option value="${index}"> ${ubi} | ${pzas} pzas | F. Proceso: ${fProc}</option>`;
+            select.innerHTML += `<option value="${index}"> ${ubi} | ${pzas} pzas${detalleComp} | F. Proceso: ${fProc}</option>`;
         }
     });
 
@@ -4186,6 +4267,16 @@ document.addEventListener('click', (e) => {
                             if (selectProcedencia) selectProcedencia.value = 'PISO';
                         } else if (rRaw === 'LOTE 6' || ubi.includes('LOTE 6')) {
                             if (selectProcedencia) selectProcedencia.value = 'LOTE 6';
+                        } else if (tarima.clave_ubicacion) {
+                            // Coordenada exacta del inventario: "RACK 3__NIVEL 2__IZQUIERDO__POS 1".
+                            // Así la SALIDA descuenta de ESTA tarima (y solo del componente elegido).
+                            if (selectProcedencia) selectProcedencia.value = 'OTRO RACK WIP';
+                            const [rK, nK, lK, pK] = tarima.clave_ubicacion.split('__');
+                            const fijar = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+                            fijar('rackOrigen', rK.replace(/^RACK\s*/, ''));
+                            fijar('nivelOrigen', nK.replace(/^NIVEL\s*/, ''));
+                            fijar('ladoOrigen', lK.startsWith('DER') ? 'DERECHO' : lK.startsWith('AMB') ? 'AMBOS' : 'IZQUIERDO');
+                            fijar('apiladoOrigen', pK.replace(/^POS\s*/, ''));
                         } else {
                             if (selectProcedencia) selectProcedencia.value = 'OTRO RACK WIP';
                             
