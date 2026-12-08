@@ -593,6 +593,12 @@ body { min-height: 100dvh; }
     }
 }
 
+/* Evita líneas negras al cambiar ENTRADA/SALIDA/REUBICACIÓN */
+#formMovimiento {
+    background-color: var(--bg-panel) !important;
+    border: none;
+}
+
 /* Fix mapa 2D en móvil */
 @media (max-width: 768px) {
     #gridRacksContainer {
@@ -1562,7 +1568,11 @@ async function cargarPersonalEnLinea() {
         btnMapa.style.color       = 'var(--text-muted)';
     }
     setTimeout(() => {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (vista === 'mapa') {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+            elTabla.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
     }, 150);
 }
 
@@ -1650,9 +1660,7 @@ async function cargarPersonalEnLinea() {
         selectRack.value = `RACK ${numeroRack}`;
         aplicarFiltrosInventario();
     }
-    setTimeout(() => {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-    }, 150);
+    // El scroll a la tabla lo hace cambiarVistaInventario('tabla')
 }
 
        async function cargarInventarioCompleto() {
