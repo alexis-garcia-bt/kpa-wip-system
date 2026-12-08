@@ -1553,7 +1553,6 @@ async function cargarPersonalEnLinea() {
         btnTabla.style.background = 'var(--bg-card)';
         btnTabla.style.color      = 'var(--text-muted)';
         renderizarMapaRacks();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
         elTabla.style.display = 'block';
         elMapa.style.display  = 'none';
@@ -1561,10 +1560,10 @@ async function cargarPersonalEnLinea() {
         btnTabla.style.color      = '#fff';
         btnMapa.style.background  = 'var(--bg-card)';
         btnMapa.style.color       = 'var(--text-muted)';
-                setTimeout(() => {
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-        }, 50);
     }
+    setTimeout(() => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }, 150);
 }
 
        function renderizarMapaRacks() {
@@ -1651,9 +1650,9 @@ async function cargarPersonalEnLinea() {
         selectRack.value = `RACK ${numeroRack}`;
         aplicarFiltrosInventario();
     }
-        setTimeout(() => {
+    setTimeout(() => {
         window.scrollTo({ top: 0, behavior: 'smooth' });
-    }, 50);
+    }, 150);
 }
 
        async function cargarInventarioCompleto() {
@@ -2494,40 +2493,6 @@ document.addEventListener('click', (e) => {
                 `;
             });
         }
-                            function cambiarVistaInventario(vista) {
-                        const elTabla   = document.getElementById('vistaTablaInventario');
-                        const elMapa    = document.getElementById('vistaMapaRacks');
-                        const btnTabla  = document.getElementById('btnVerTabla');
-                        const btnMapa   = document.getElementById('btnVerMapa');
-
-                        if (vista === 'mapa') {
-                            elTabla.style.display = 'none';
-                            elMapa.style.display  = 'block';
-                            btnMapa.style.background  = 'var(--kpa-blue)';
-                            btnMapa.style.color       = '#fff';
-                            btnTabla.style.background = 'var(--bg-card)';
-                            btnTabla.style.color      = 'var(--text-muted)';
-                            renderizarMapaRacks();
-                        } else {
-                            elTabla.style.display = 'block';
-                            elMapa.style.display  = 'none';
-                            btnTabla.style.background = 'var(--kpa-blue)';
-                            btnTabla.style.color      = '#fff';
-                            btnMapa.style.background  = 'var(--bg-card)';
-                            btnMapa.style.color       = 'var(--text-muted)';
-                        }
-
-                        // FIX AGRESIVO PARA EL SCROLL
-                        setTimeout(() => {
-                            window.scrollTo(0, 0);
-                            document.documentElement.scrollTop = 0;
-                            document.body.scrollTop = 0;
-                            // Si tu contenedor principal tiene scroll propio, esto lo reinicia
-                            const mainContainer = document.querySelector('.main-container');
-                            if (mainContainer) mainContainer.scrollTop = 0;
-                        }, 150);
-                    }
-
         // FUNCIÓN NUEVA: Radiografía de los 4 niveles y lados independientes
         function abrirRadiografiaRack(numRack) {
             const modal = document.getElementById('modalDetalleRack');
