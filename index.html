@@ -199,6 +199,35 @@
             padding: 7px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;
         }
         .btn-imprimir-etiqueta:hover { background: rgba(59, 130, 246, 0.12); border-color: var(--kpa-blue); }
+        /* Movimientos: anchos fijos que caben en la tarjeta de escritorio (~1030px); el resto envuelve */
+        .tabla-movimientos { table-layout: fixed; min-width: 960px; }
+        .tabla-movimientos th, .tabla-movimientos td { padding: 12px 10px; overflow-wrap: break-word; }
+        .tabla-movimientos th { white-space: normal; line-height: 1.3; }
+        .tabla-movimientos td > strong:only-child { white-space: normal; }
+        .tabla-movimientos .col-id { width: 56px; }
+        .tabla-movimientos .col-proyecto { width: 140px; }
+        .tabla-movimientos .col-mov { width: 114px; }
+        .tabla-movimientos .col-piezas { width: 88px; }
+        .tabla-movimientos .col-personal { width: 150px; }
+        .tabla-movimientos .col-fechas { width: 172px; }
+        .tabla-movimientos .col-acciones { width: 96px; }
+        .tabla-movimientos td:nth-child(3) > span, .tabla-movimientos td:nth-child(4) strong { white-space: nowrap; }
+        .tabla-movimientos .rol-operador { font-size: 10.5px; font-weight: 700; letter-spacing: 0.3px; color: var(--text-muted); }
+        .celda-fechas { display: flex; flex-direction: column; gap: 10px; }
+        .celda-fechas .fecha-bloque { display: flex; flex-direction: column; gap: 2px; line-height: 1.3; }
+        .celda-fechas .fecha-bloque + .fecha-bloque { padding-top: 10px; border-top: 1px dashed var(--border-color); }
+        .celda-fechas .fecha-lbl { font-size: 10.5px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; color: var(--text-muted); }
+        .celda-fechas .fecha-val { color: var(--text-main); font-weight: 600; font-size: 13px; }
+        .celda-fechas .fecha-val .hora { color: var(--text-muted); font-weight: 500; white-space: nowrap; }
+        .celda-fechas .fecha-val.proceso { color: var(--kpa-green); }
+
+        /* Inventario agrupado por tarima: lista de componentes dentro de la celda */
+        .inv-tarima-tag { display: block; margin-top: 2px; font-size: 11px; font-weight: 700; color: var(--kpa-cyan); }
+        .inv-componentes { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; min-width: 170px; }
+        .inv-componentes li { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; padding: 3px 8px;
+                              border-radius: 6px; background: rgba(255, 255, 255, 0.04); }
+        .inv-componentes li b { color: var(--warning); white-space: nowrap; }
+
         /* Inventario: encabezados en 2 líneas para que la columna "Etiqueta" quepa sin scroll */
         table:has(#tablaUbicacionBody) th { white-space: normal; }
 
@@ -328,6 +357,7 @@
             .table-wrap > table { min-width: 680px; }
             #tablaPersonalBody { white-space: normal; }
             .table-wrap > table:has(#tablaPersonalBody) { min-width: 520px; }
+            .table-wrap > table.tabla-movimientos { min-width: 1000px; }
             table { font-size: 13px !important; }
             th, td { padding: 12px 12px !important; }
 
@@ -1297,7 +1327,17 @@ body { min-height: 100dvh; }
                         </div>
 
                 <div class="table-wrap">
-                    <table>
+                    <table class="tabla-movimientos">
+                        <colgroup>
+                            <col class="col-id">
+                            <col class="col-proyecto">
+                            <col class="col-mov">
+                            <col class="col-piezas">
+                            <col class="col-personal">
+                            <col class="col-ubicacion">
+                            <col class="col-fechas">
+                            <col class="col-acciones">
+                        </colgroup>
                         <thead>
                             <tr>
                                 <th>ID</th>
@@ -1306,7 +1346,7 @@ body { min-height: 100dvh; }
                                 <th>Piezas</th>
                                 <th>Personal</th>
                                 <th>Ubicación y Detalles</th>
-                                <th>Fecha Exacta</th>
+                                <th>Fechas (Registro / Proceso)</th>
                                 <th>Acciones</th>
                             </tr>
                         </thead>
@@ -1739,7 +1779,8 @@ async function cargarPersonalEnLinea() {
                 const res = await fetch(`${API_URL}/api/materiales`);
                 if (res.ok) {
                     listaInventarioGlobal = await res.json();
-                    actualizarKPIs(listaInventarioGlobal); // <-- Actualiza las 3 tarjetas
+                    await obtenerCatalogoEtiqueta(); // para separar "PROYECTO-COMPONENTE" al agrupar tarimas
+                    actualizarKPIs(agruparInventarioPorTarima(listaInventarioGlobal)); // <-- Actualiza las 3 tarjetas
                     aplicarFiltrosInventario();
                 } else {
                     tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--danger);">Error al consultar el servidor.</td></tr>`;
@@ -1785,6 +1826,45 @@ async function cargarPersonalEnLinea() {
         if (document.getElementById('vistaMapaRacks') && document.getElementById('vistaMapaRacks').style.display !== 'none') {
     renderizarMapaRacks();
 }
+        // ====================================================================
+        // AGRUPAR TARIMAS (solo presentación)
+        // /api/materiales sigue regresando una fila por "PROYECTO-COMPONENTE" y ubicación
+        // (lo usan SALIDA, REUBICACIÓN, mapa de racks y Excel). Aquí se juntan en una sola
+        // fila por tarima física: misma posición en rack + mismo proyecto base.
+        // ====================================================================
+        function agruparInventarioPorTarima(lista) {
+            const grupos = new Map();
+            (lista || []).forEach(item => {
+                const { base, componente } = separarProyectoComponente(item.proyecto, catalogoProyectosEtiqueta);
+                const ubi = item.clave_ubicacion || String(item.ubicacion_destino || '').toUpperCase().trim();
+                const clave = `${ubi}||${base}`;
+                const piezas = parseInt(item.piezas, 10) || 0;
+
+                let g = grupos.get(clave);
+                if (!g) {
+                    g = { ...item, proyecto_base: base, piezas: 0, componentes: [] };
+                    grupos.set(clave, g);
+                } else {
+                    // Datos del registro más reciente de la tarima
+                    const nueva = new Date(item.fecha_hora), actual = new Date(g.fecha_hora);
+                    if (!isNaN(nueva.getTime()) && (isNaN(actual.getTime()) || nueva > actual)) {
+                        g.fecha_hora = item.fecha_hora;
+                        g.personal = item.personal || g.personal;
+                        g.ubicacion_destino = item.ubicacion_destino || g.ubicacion_destino;
+                    }
+                    if (item.fecha_proceso && !g.fecha_proceso) g.fecha_proceso = item.fecha_proceso;
+                }
+                g.piezas += piezas;
+                if (componente) g.componentes.push({ nombre: componente, piezas, proyecto: item.proyecto });
+            });
+            return Array.from(grupos.values()).map(g => {
+                g.componentes.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+                // Tarima de un solo material sin componente: se muestra como antes
+                if (!g.componentes.length) g.proyecto_base = String(g.proyecto || g.proyecto_base);
+                return g;
+            });
+        }
+
        function aplicarFiltrosInventario() {
     const tbody = document.getElementById('tablaUbicacionBody');
     if (!tbody) return;
@@ -1805,14 +1885,16 @@ async function cargarPersonalEnLinea() {
     const matchTextoRack = texto.match(/^RACK\s*R?(\d+)$/i);
     const rackDesdeTexto = matchTextoRack ? matchTextoRack[1] : '';
 
-    const filtrados = listaInventarioGlobal.filter(item => {
+    const tarimas = agruparInventarioPorTarima(listaInventarioGlobal);
+    const filtrados = tarimas.filter(item => {
         const esFueraDeRacks = String(item.rack || '').toUpperCase() === 'LOTE 6' ||
                                String(item.rack || '').toUpperCase() === 'PISO' ||
                                String(item.ubicacion_destino || '').toUpperCase().includes('LOTE 6') ||
                                String(item.ubicacion_destino || '').toUpperCase().includes('PISO');
         if (esFueraDeRacks) return false;
 
-        const proyecto = (item.proyecto || '').toUpperCase();
+        // Busca en el proyecto base y en cada componente ("EXP0001-REJILLA A")
+        const proyecto = [item.proyecto_base, item.proyecto, ...item.componentes.map(c => `${c.proyecto} ${c.nombre}`)].join(' ').toUpperCase();
         const operador = (item.personal || item.nombre_operador || '').toUpperCase();
 
         let numRackItem = '';
@@ -1857,10 +1939,22 @@ async function cargarPersonalEnLinea() {
             fRegistro = !isNaN(d.getTime()) ? d.toLocaleDateString('es-MX') : String(item.fecha_hora).split('T')[0];
         }
 
+        const e = escaparHtmlEtiqueta;
+        const listaComponentes = item.componentes.length
+            ? `<ul class="inv-componentes">${item.componentes.map(c => `<li><span>${e(c.nombre)}</span><b>${c.piezas.toLocaleString('es-MX')}</b></li>`).join('')}</ul>`
+            : '';
+        const etiquetaTarima = item.componentes.length > 1
+            ? `<small class="inv-tarima-tag">Tarima · ${item.componentes.length} componentes</small>`
+            : '';
+
         tbody.innerHTML += `
             <tr>
-                <td><strong style="font-size: 14px; letter-spacing: 0.5px;">${(item.proyecto || 'GENERAL').toUpperCase()}</strong></td>
-                <td><strong style="color:var(--warning); font-size: 15px;">${item.piezas || 0} pzas</strong></td>
+                <td>
+                    <strong style="font-size: 14px; letter-spacing: 0.5px;">${e((item.proyecto_base || 'GENERAL').toUpperCase())}</strong>
+                    ${etiquetaTarima}
+                    ${listaComponentes}
+                </td>
+                <td><strong style="color:var(--warning); font-size: 15px;">${(item.piezas || 0).toLocaleString('es-MX')} pzas</strong></td>
                 <td><span style="color: #60a5fa; font-weight: bold;">${ubicacionLimpia}</span></td>
                 <td>${item.personal || item.nombre_operador || 'Operador KPA'}</td>
                 <td>
@@ -1941,22 +2035,9 @@ async function cargarPersonalEnLinea() {
             ventana.document.write('<p style="font-family: Arial, sans-serif; padding: 20px;">Generando etiqueta WIP...</p>');
 
             const catalogo = await obtenerCatalogoEtiqueta();
-            const { base, componente } = separarProyectoComponente(item.proyecto, catalogo);
-
-            // Componentes: si la fila es de una tarima con varios componentes, junta los de la misma
-            // tarima (mismo proyecto base en la misma ubicación) para que la etiqueta la cubra completa.
-            let componentes = [];
-            if (componente) {
-                const ubi = String(item.ubicacion_destino || '');
-                (listaInventarioGlobal || []).forEach(otro => {
-                    if (String(otro.ubicacion_destino || '') !== ubi) return;
-                    const sep = separarProyectoComponente(otro.proyecto, catalogo);
-                    if (sep.base === base && sep.componente) {
-                        componentes.push({ nombre: sep.componente, piezas: parseInt(otro.piezas, 10) || 0 });
-                    }
-                });
-                if (!componentes.length) componentes = [{ nombre: componente, piezas: parseInt(item.piezas, 10) || 0 }];
-            }
+            // La fila ya es una tarima agrupada (agruparInventarioPorTarima): trae sus componentes
+            const base = item.proyecto_base || separarProyectoComponente(item.proyecto, catalogo).base;
+            const componentes = (item.componentes || []).map(c => ({ nombre: c.nombre, piezas: parseInt(c.piezas, 10) || 0 }));
             const totalPiezas = componentes.length
                 ? componentes.reduce((acc, c) => acc + c.piezas, 0)
                 : (parseInt(item.piezas, 10) || 0);
@@ -1985,12 +2066,19 @@ async function cargarPersonalEnLinea() {
             const logoUrl = new URL('assets/logo-kpa-etiqueta.png', window.location.href).href;
             const e = escaparHtmlEtiqueta;
 
-            // Tamaño de letra del componente según cuántos haya
+            // COMPONENTE: un nombre por línea (hasta 4); con más, separados por comas en un bloque
             const n = componentes.length;
-            const tamComp = n <= 1 ? 40 : n === 2 ? 30 : n === 3 ? 24 : n <= 5 ? 17 : 13;
-            const htmlComponentes = n
-                ? componentes.map(c => `<div class="comp-linea"><span>${e(c.nombre)}</span>${n > 1 ? `<span class="comp-pzas">${c.piezas} PZAS</span>` : ''}</div>`).join('')
+            const tamComp = n <= 1 ? 40 : n === 2 ? 32 : n === 3 ? 26 : n === 4 ? 21 : n <= 8 ? 18 : 13;
+            const htmlComponentes = !n ? ''
+                : n <= 4
+                    ? componentes.map(c => `<div class="comp-linea">${e(c.nombre)}</div>`).join('')
+                    : `<div class="comp-linea comp-lista">${componentes.map(c => e(c.nombre)).join(', ')}</div>`;
+
+            // CANTIDAD: total grande + desglose chico por componente (solo si hay más de uno)
+            const desglose = n > 1
+                ? componentes.map(c => `${e(c.nombre)}: ${c.piezas.toLocaleString('es-MX')}`).join(', ')
                 : '';
+            const tamDesglose = desglose.length <= 60 ? 15 : desglose.length <= 110 ? 12.5 : 10;
 
             const html = `<!DOCTYPE html>
 <html lang="es">
@@ -2038,11 +2126,14 @@ async function cargarPersonalEnLinea() {
     /* Componente y cantidad */
     .componente { height: 1.59in; border-top: 2px solid #000; display: flex; flex-direction: column; justify-content: center; align-items: center;
                   padding: 0.06in 0.3in; font-weight: 900; font-size: ${tamComp}pt; line-height: 1.12; text-align: center; }
-    .comp-linea { display: flex; gap: 0.25in; justify-content: center; align-items: baseline; }
-    .comp-pzas { font-size: 0.62em; font-weight: bold; }
-    .cantidad { height: 1.53in; border-top: 2px solid #000; display: flex; align-items: center; justify-content: center;
-                font-weight: 900; font-size: 84pt; line-height: 1; }
-    .cantidad small { font-size: 30pt; margin-left: 0.15in; }
+    .comp-linea { max-width: 100%; overflow-wrap: anywhere; }
+    .comp-linea.comp-lista { line-height: 1.3; }
+    .cantidad { height: 1.53in; border-top: 2px solid #000; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                padding: 0.04in 0.3in; overflow: hidden; }
+    .cantidad .total { display: flex; align-items: baseline; font-weight: 900; font-size: 84pt; line-height: 1; }
+    .cantidad.con-desglose .total { font-size: 66pt; }
+    .cantidad .total small { font-size: 30pt; margin-left: 0.15in; }
+    .cantidad .desglose { margin-top: 0.06in; font-size: ${tamDesglose}pt; font-weight: bold; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
 
     /* Operador / Turno / Fecha */
     .pie { display: flex; border-top: 2px solid #000; }
@@ -2094,7 +2185,10 @@ async function cargarPersonalEnLinea() {
     <div class="componente">${htmlComponentes}</div>
 
     <div class="franja verde">CANTIDAD</div>
-    <div class="cantidad">${totalPiezas.toLocaleString('es-MX')}<small>PZAS</small></div>
+    <div class="cantidad${desglose ? ' con-desglose' : ''}">
+      <div class="total">${totalPiezas.toLocaleString('es-MX')}<small>PZAS</small></div>
+      ${desglose ? `<div class="desglose">${desglose}</div>` : ''}
+    </div>
 
     <div class="pie">
       <div class="pie-izq">
@@ -2844,20 +2938,15 @@ document.addEventListener('click', (e) => {
                 if (item.fecha_hora) {
                     const fechaObj = new Date(item.fecha_hora);
                     if (!isNaN(fechaObj.getTime())) {
-                        fechaLegible = fechaObj.toLocaleString('es-MX', {
-                            timeZone: 'America/Mexico_City',
-                            year: 'numeric',
-                            month: '2-digit',
-                            day: '2-digit',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                            second: '2-digit',
-                            hour12: true
-                        });
+                        const zona = { timeZone: 'America/Mexico_City' };
+                        const dia = fechaObj.toLocaleDateString('es-MX', { ...zona, year: 'numeric', month: '2-digit', day: '2-digit' });
+                        const hora = fechaObj.toLocaleTimeString('es-MX', { ...zona, hour: '2-digit', minute: '2-digit', hour12: true });
+                        fechaLegible = `<span style="white-space: nowrap;">${dia}</span> <span class="hora">${hora}</span>`;
                     } else {
                         fechaLegible = item.fecha_hora;
                     }
                 }
+                const fechaProceso = item.fecha_proceso ? String(item.fecha_proceso).split('T')[0] : '—';
 
                 const botonEliminar = usuarioActual.rol === 'ADMIN'
                     ? `<button onclick="eliminarMovimiento(${item.id || item.id_movimiento})" class="btn-danger" style="padding: 6px 12px; font-size: 11px; cursor: pointer;">✕ Eliminar</button>`
@@ -2869,12 +2958,24 @@ document.addEventListener('click', (e) => {
                         <td><strong>${(item.tipo_proyecto || item.proyecto || 'EXP').toUpperCase()}</strong>${textoComponentes(item) ? `<br><small style="color: var(--kpa-cyan); font-weight: bold;">${textoComponentes(item)}</small>` : ''}</td>
                         <td><span style="color: ${esSalida ? 'var(--danger)' : 'var(--kpa-green)'}; font-weight: bold;">${item.tipo_movimiento}</span></td>
                         <td><strong style="color: var(--warning);">${piezasReal}</strong></td>
-                        <td>${operadorReal}</td>
+                        <td>${(() => {
+                            // "JUAN SANCHEZ (MONTACARGUISTA)" -> nombre arriba y rol chico abajo, sin cortar palabras
+                            const m = String(operadorReal).match(/^(.*?)\s*(\([^)]*\))\s*$/);
+                            return m ? `${m[1]}<br><small class="rol-operador">${m[2]}</small>` : operadorReal;
+                        })()}</td>
+                        <td>${detalleUbicacion}</td>
                         <td>
-                            ${detalleUbicacion}
-                            ${item.fecha_proceso ? `<br><small style="color: var(--kpa-green); font-weight: bold;">F. Proceso: ${item.fecha_proceso.split('T')[0]}</small>` : ''}
+                            <div class="celda-fechas">
+                                <div class="fecha-bloque">
+                                    <span class="fecha-lbl">Registro</span>
+                                    <span class="fecha-val">${fechaLegible}</span>
+                                </div>
+                                <div class="fecha-bloque">
+                                    <span class="fecha-lbl">Proceso</span>
+                                    <span class="fecha-val proceso">${fechaProceso}</span>
+                                </div>
+                            </div>
                         </td>
-                        <td>${fechaLegible}</td>
                         <td>${botonEliminar}</td>
                     </tr>
                 `;
