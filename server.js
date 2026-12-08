@@ -466,9 +466,9 @@ const ubicacionLegible = (txt) => String(txt || 'N/A')
 function textoMovimiento(mov) {
     const tipo = normalizarTipo(mov.tipo);
     const encabezados = {
-        ENTRADA: '📦 <b>ENTRADA</b>',
-        SALIDA: '🚚 <b>SALIDA</b>',
-        REUBICACION: '🔄 <b>REUBICACIÓN</b>'
+        ENTRADA: '<b>ENTRADA</b>',
+        SALIDA: '<b>SALIDA</b>',
+        REUBICACION: '<b>REUBICACIÓN</b>'
     };
     if (!encabezados[tipo]) return null;
 
@@ -492,7 +492,7 @@ function textoMovimiento(mov) {
 
 function textoMovimientoEliminado(id, fila, comps, usuario) {
     const lineas = [
-        '❌ <b>MOVIMIENTO ELIMINADO</b>',
+        '<b>MOVIMIENTO ELIMINADO</b>',
         `<b>ID:</b> #${escaparHtml(id)}`
     ];
     if (fila) {
@@ -511,7 +511,7 @@ function textoMovimientoEliminado(id, fila, comps, usuario) {
 }
 
 function textoPersonal(accion, datos, usuario) {
-    const lineas = [accion === 'ALTA' ? '👤 <b>NUEVO OPERADOR</b>' : '👤 <b>OPERADOR ELIMINADO</b>'];
+    const lineas = [accion === 'ALTA' ? '<b>NUEVO OPERADOR</b>' : '<b>OPERADOR ELIMINADO</b>'];
     if (datos && datos.id != null) lineas.push(`<b>ID:</b> #${escaparHtml(datos.id)}`);
     lineas.push(`<b>Nombre:</b> ${escaparHtml((datos && datos.nombre) || 'N/A')}`);
     lineas.push(`<b>Rol:</b> ${escaparHtml((datos && datos.rol) || 'N/A')}`);
