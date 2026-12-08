@@ -193,6 +193,14 @@
         .table-wrap::-webkit-scrollbar { height: 8px; }
         .table-wrap::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 8px; }
         .table-wrap > table { margin-top: 0; }
+        .btn-imprimir-etiqueta {
+            display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+            background: transparent; color: var(--text-main); border: 1px solid var(--border-strong);
+            padding: 7px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;
+        }
+        .btn-imprimir-etiqueta:hover { background: rgba(59, 130, 246, 0.12); border-color: var(--kpa-blue); }
+        /* Inventario: encabezados en 2 líneas para que la columna "Etiqueta" quepa sin scroll */
+        table:has(#tablaUbicacionBody) th { white-space: normal; }
 
         table { width: 100%; border-collapse: separate; border-spacing: 0; margin-top: 15px; font-size: 13.5px; }
         th, td { padding: 14px 16px; border-bottom: 1px solid var(--border-color); text-align: left; vertical-align: middle; }
@@ -1049,10 +1057,11 @@ body { min-height: 100dvh; }
                                     <th>Ubicación y Detalles en Rack</th>
                                     <th>Personal</th>
                                     <th>Fechas (Movimiento / Proceso)</th>
+                                    <th style="text-align: center;">Etiqueta</th>
                                 </tr>
                             </thead>
                             <tbody id="tablaUbicacionBody">
-                                <tr><td colspan="5" style="text-align: center; color: var(--text-muted);">Cargando inventario WIP...</td></tr>
+                                <tr><td colspan="6" style="text-align: center; color: var(--text-muted);">Cargando inventario WIP...</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -1724,7 +1733,7 @@ async function cargarPersonalEnLinea() {
             const tbody = document.getElementById('tablaUbicacionBody');
             if (!tbody) return;
             
-            tbody.innerHTML = `<tr><td colspan="5" style="text-align: center;">Cargando inventario WIP...</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="6" style="text-align: center;">Cargando inventario WIP...</td></tr>`;
             
             try {
                 const res = await fetch(`${API_URL}/api/materiales`);
@@ -1733,11 +1742,11 @@ async function cargarPersonalEnLinea() {
                     actualizarKPIs(listaInventarioGlobal); // <-- Actualiza las 3 tarjetas
                     aplicarFiltrosInventario();
                 } else {
-                    tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--danger);">Error al consultar el servidor.</td></tr>`;
+                    tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--danger);">Error al consultar el servidor.</td></tr>`;
                 }
             } catch (e) {
                 console.error("EXCEPCIÓN en cargarInventarioCompleto:", e);
-                tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--danger);">Error de conexión con la base de datos.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--danger);">Error de conexión con la base de datos.</td></tr>`;
             }
         }
 
@@ -1784,7 +1793,7 @@ async function cargarPersonalEnLinea() {
     const rackSeleccionado = (document.getElementById('filtroRackInventario').value || '').trim().toUpperCase();
 
     if (!listaInventarioGlobal || listaInventarioGlobal.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">No hay materiales en inventario WIP.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted);">No hay materiales en inventario WIP.</td></tr>`;
         return;
     }
 
@@ -1829,12 +1838,13 @@ async function cargarPersonalEnLinea() {
     });
 
     if (filtrados.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">No se encontraron materiales en este Rack.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted);">No se encontraron materiales en este Rack.</td></tr>`;
         return;
     }
 
     tbody.innerHTML = '';
-    filtrados.forEach(item => {
+    filasInventarioVisibles = filtrados; // Lo usa el botón "Imprimir" de cada fila
+    filtrados.forEach((item, idx) => {
         let ubicacionLimpia = (item.ubicacion_destino || 'N/A')
             .replace(/RACK\s+R/gi, 'RACK ')
             .replace(/Nivel:\s*N/gi, 'Nivel ')
@@ -1857,12 +1867,269 @@ async function cargarPersonalEnLinea() {
                     <div style="margin-bottom: 4px;"><strong>Fecha Registro:</strong> ${fRegistro}</div>
                     <small style="color: var(--kpa-green); font-weight: bold; font-size: 12px;">Fecha Proceso: ${fProceso}</small>
                 </td>
+                <td style="text-align: center;">
+                    <button type="button" class="btn-imprimir-etiqueta" onclick="imprimirEtiquetaWIP(${idx})" title="Imprimir hoja de identificación WIP (FR-PRO-01)">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+                        Imprimir
+                    </button>
+                </td>
             </tr>
         `;
     });
 }
 
         
+        // ====================================================================
+        // ETIQUETA WIP (FR-PRO-01 HOJA DE IDENTIFICACIÓN WIP)
+        // Solo se abre al dar clic en "Imprimir" de una fila del inventario.
+        // Solo lee datos ya cargados: no toca BD ni la lógica del inventario.
+        // ====================================================================
+        let filasInventarioVisibles = [];
+        let catalogoProyectosEtiqueta = null;
+
+        async function obtenerCatalogoEtiqueta() {
+            if (catalogoProyectosEtiqueta) return catalogoProyectosEtiqueta;
+            try {
+                const res = await fetch('proyectosMaster.json');
+                catalogoProyectosEtiqueta = res.ok ? await res.json() : [];
+            } catch (e) {
+                catalogoProyectosEtiqueta = [];
+            }
+            return catalogoProyectosEtiqueta;
+        }
+
+        function escaparHtmlEtiqueta(txt) {
+            return String(txt == null ? '' : txt)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+
+        // "EXP00276-TAPA" -> { base: "EXP00276", componente: "TAPA" }
+        // Usa el catálogo para no cortar proyectos que traen guion en su clave.
+        function separarProyectoComponente(proyecto, catalogo) {
+            const p = String(proyecto || '').toUpperCase().trim();
+            let mejor = '';
+            (catalogo || []).forEach(c => {
+                const id = String(c.id || '').toUpperCase().trim();
+                if (id && id.length > mejor.length && (p === id || p.startsWith(id + '-'))) mejor = id;
+            });
+            if (mejor) return { base: mejor, componente: p.slice(mejor.length + 1).trim() };
+            const i = p.indexOf('-');
+            if (i > 0) return { base: p.slice(0, i), componente: p.slice(i + 1).trim() };
+            return { base: p, componente: '' };
+        }
+
+        // Turno por la hora del registro (mismos horarios que el selector de turno)
+        function turnoPorHora(fecha) {
+            if (!fecha) return 0;
+            const h = fecha.getHours();
+            if (h >= 7 && h < 15) return 1;
+            if (h >= 15 && h < 23) return 2;
+            return 3;
+        }
+
+        async function imprimirEtiquetaWIP(idx) {
+            const item = filasInventarioVisibles[idx];
+            if (!item) return;
+
+            // Se abre en el clic para que el navegador no la bloquee como pop-up
+            const ventana = window.open('', '_blank', 'width=900,height=1100');
+            if (!ventana) {
+                alert('El navegador bloqueó la ventana de impresión. Permite las ventanas emergentes para este sitio.');
+                return;
+            }
+            ventana.document.write('<p style="font-family: Arial, sans-serif; padding: 20px;">Generando etiqueta WIP...</p>');
+
+            const catalogo = await obtenerCatalogoEtiqueta();
+            const { base, componente } = separarProyectoComponente(item.proyecto, catalogo);
+
+            // Componentes: si la fila es de una tarima con varios componentes, junta los de la misma
+            // tarima (mismo proyecto base en la misma ubicación) para que la etiqueta la cubra completa.
+            let componentes = [];
+            if (componente) {
+                const ubi = String(item.ubicacion_destino || '');
+                (listaInventarioGlobal || []).forEach(otro => {
+                    if (String(otro.ubicacion_destino || '') !== ubi) return;
+                    const sep = separarProyectoComponente(otro.proyecto, catalogo);
+                    if (sep.base === base && sep.componente) {
+                        componentes.push({ nombre: sep.componente, piezas: parseInt(otro.piezas, 10) || 0 });
+                    }
+                });
+                if (!componentes.length) componentes = [{ nombre: componente, piezas: parseInt(item.piezas, 10) || 0 }];
+            }
+            const totalPiezas = componentes.length
+                ? componentes.reduce((acc, c) => acc + c.piezas, 0)
+                : (parseInt(item.piezas, 10) || 0);
+
+            // Proyecto: "EXP00" impreso fijo + el resto del número en la línea
+            const proyCat = (catalogo || []).find(c => String(c.id || '').toUpperCase() === base);
+            let nombreProyecto = proyCat ? String(proyCat.desc || '') : '';
+            nombreProyecto = nombreProyecto.replace(new RegExp('^' + base.split('.')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\.\\d+)?\\s*', 'i'), '').trim();
+            const tienePrefijo = base.startsWith('EXP00');
+            const numeroProyecto = tienePrefijo ? base.slice(5) : base;
+
+            // Operador sin el rol entre paréntesis: "JUAN SANCHEZ (MONTACARGUISTA)" -> "JUAN SANCHEZ"
+            const operador = String(item.personal || item.nombre_operador || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+
+            let fecha = null;
+            if (item.fecha_hora && item.fecha_hora !== 'Reciente') {
+                const d = new Date(item.fecha_hora);
+                if (!isNaN(d.getTime())) fecha = d;
+            }
+            const meses = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
+            const dia = fecha ? String(fecha.getDate()).padStart(2, '0') : '';
+            const mes = fecha ? meses[fecha.getMonth()] : '';
+            const anio = fecha ? fecha.getFullYear() : '';
+            const turno = turnoPorHora(fecha);
+
+            const logoUrl = new URL('assets/logo-kpa-etiqueta.png', window.location.href).href;
+            const e = escaparHtmlEtiqueta;
+
+            // Tamaño de letra del componente según cuántos haya
+            const n = componentes.length;
+            const tamComp = n <= 1 ? 40 : n === 2 ? 30 : n === 3 ? 24 : n <= 5 ? 17 : 13;
+            const htmlComponentes = n
+                ? componentes.map(c => `<div class="comp-linea"><span>${e(c.nombre)}</span>${n > 1 ? `<span class="comp-pzas">${c.piezas} PZAS</span>` : ''}</div>`).join('')
+                : '';
+
+            const html = `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>FR-PRO-01 WIP ${e(base)}</title>
+<style>
+    @page { size: letter portrait; margin: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { background: #9ca3af; font-family: Arial, Helvetica, sans-serif; color: #000; }
+    .hoja { width: 8.5in; height: 11in; background: #fff; margin: 0.3in auto; position: relative; overflow: hidden;
+            -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .marco { position: absolute; left: 0.13in; top: 0.12in; width: 7.82in; border: 3px solid #000; }
+    .verde { background: #9dfb8a; }
+    .fila { display: flex; border-top: 2px solid #000; }
+    .celda { display: flex; align-items: center; justify-content: center; }
+    .franja { height: 0.22in; font-weight: bold; font-size: 13pt; letter-spacing: 0.3px;
+              border-top: 2px solid #000; display: flex; align-items: center; justify-content: center; }
+
+    /* Doble aquí */
+    .doble { height: 1.51in; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 0.01in;
+             font-weight: bold; font-size: 12.5pt; white-space: nowrap; overflow: hidden; }
+    .doble .puntos { letter-spacing: 1px; }
+
+    /* Encabezado */
+    .encabezado { height: 1.32in; border-top: 3px solid #000; }
+    .logo { width: 1.79in; border-right: 2px solid #000; padding: 0.1in 0.08in; }
+    .logo img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .wip { width: 3.97in; border-right: 2px solid #000; font-weight: 900; font-size: 106pt; line-height: 1; overflow: hidden; }
+    .datos { flex: 1; display: flex; flex-direction: column; font-size: 10.5pt; text-align: center; }
+    .datos > div { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+    .datos > div + div { border-top: 2px solid #000; }
+    .datos b { font-size: 11pt; }
+    .datos .doscol { flex-direction: row; }
+    .datos .doscol > div { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+    .datos .doscol > div + div { border-left: 2px solid #000; }
+
+    /* Proyecto */
+    .proyecto { height: 1.53in; border-top: 2px solid #000; display: flex; flex-direction: column; justify-content: center; padding: 0 0.6in; }
+    .exp { display: flex; align-items: baseline; font-weight: 900; font-size: 84pt; line-height: 0.95; white-space: nowrap; }
+    .exp .num { flex: 1; min-width: 2.6in; border-bottom: 0.1in solid #000; padding-left: 0.05in; }
+    .exp.sin-prefijo .num { font-size: 64pt; }
+    .nombre-proy { margin-top: 0.06in; font-size: 14pt; font-weight: bold; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Componente y cantidad */
+    .componente { height: 1.59in; border-top: 2px solid #000; display: flex; flex-direction: column; justify-content: center; align-items: center;
+                  padding: 0.06in 0.3in; font-weight: 900; font-size: ${tamComp}pt; line-height: 1.12; text-align: center; }
+    .comp-linea { display: flex; gap: 0.25in; justify-content: center; align-items: baseline; }
+    .comp-pzas { font-size: 0.62em; font-weight: bold; }
+    .cantidad { height: 1.53in; border-top: 2px solid #000; display: flex; align-items: center; justify-content: center;
+                font-weight: 900; font-size: 84pt; line-height: 1; }
+    .cantidad small { font-size: 30pt; margin-left: 0.15in; }
+
+    /* Operador / Turno / Fecha */
+    .pie { display: flex; border-top: 2px solid #000; }
+    .pie-izq { width: 5.88in; border-right: 2px solid #000; display: flex; flex-direction: column; }
+    .pie-der { flex: 1; display: flex; flex-direction: column; }
+    .pie .franja:first-child { border-top: none; }
+    .nombre { height: 0.73in; border-top: 2px solid #000; padding: 0.03in 0.03in; font-weight: bold; font-size: 15pt; }
+    .nombre .valor { display: block; text-align: center; font-size: 20pt; margin-top: 0.03in; }
+    .fecha { height: 0.73in; display: flex; border-top: 2px solid #000; }
+    .fecha .lbl { width: 1.79in; border-right: 2px solid #000; font-weight: bold; font-size: 13pt; }
+    .fecha .val { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; font-weight: bold; }
+    .fecha .val .grande { font-size: 23pt; white-space: nowrap; }
+    .fecha .val .chico { font-size: 14pt; }
+    .turno { height: 0.487in; font-weight: 900; font-size: 34pt; border-top: 2px solid #000; position: relative; }
+    .turno.marcado::after { content: ''; position: absolute; left: 50%; top: 50%; width: 0.8in; height: 0.42in;
+                            transform: translate(-50%, -50%); border: 4px solid #000; border-radius: 50%; }
+
+    @media print {
+        html, body { background: #fff; width: 8.5in; height: 11in; }
+        .hoja { margin: 0; box-shadow: none; }
+    }
+</style>
+</head>
+<body>
+<div class="hoja">
+  <div class="marco">
+    <div class="doble"><span class="puntos">...................................................</span>DOBLE AQUÍ<span class="puntos">...................................................</span></div>
+
+    <div class="fila encabezado" style="border-top-width: 3px;">
+      <div class="celda logo"><img src="${e(logoUrl)}" alt="KPA"></div>
+      <div class="celda wip verde">WIP</div>
+      <div class="datos">
+        <div><b>Fecha de elaboración:</b>24 / Enero / 2024</div>
+        <div class="doscol">
+          <div><b>Código:</b>FR-PRO-01</div>
+          <div><b>Revisión:</b>00</div>
+        </div>
+        <div><span>Página <b>1</b> de <b>2</b></span></div>
+      </div>
+    </div>
+
+    <div class="franja verde">PROYECTO</div>
+    <div class="proyecto">
+      <div class="exp${tienePrefijo ? '' : ' sin-prefijo'}">${tienePrefijo ? 'EXP00' : ''}<span class="num">${e(numeroProyecto)}</span></div>
+      <div class="nombre-proy">${e(nombreProyecto)}</div>
+    </div>
+
+    <div class="franja verde">COMPONENTE</div>
+    <div class="componente">${htmlComponentes}</div>
+
+    <div class="franja verde">CANTIDAD</div>
+    <div class="cantidad">${totalPiezas.toLocaleString('es-MX')}<small>PZAS</small></div>
+
+    <div class="pie">
+      <div class="pie-izq">
+        <div class="franja verde">OPERADOR</div>
+        <div class="nombre">NOMBRE:<span class="valor">${e(operador)}</span></div>
+        <div class="fecha">
+          <div class="celda lbl verde">FECHA:</div>
+          <div class="val">
+            <div class="grande">${e(dia)}&nbsp;/&nbsp;&nbsp;${e(mes)}&nbsp;&nbsp;/&nbsp;${e(anio)}</div>
+            <div class="chico">DIA / MES / AÑO</div>
+          </div>
+        </div>
+      </div>
+      <div class="pie-der">
+        <div class="franja verde">TURNO</div>
+        <div class="celda turno verde${turno === 1 ? ' marcado' : ''}">1°</div>
+        <div class="celda turno verde${turno === 2 ? ' marcado' : ''}">2°</div>
+        <div class="celda turno verde${turno === 3 ? ' marcado' : ''}">3°</div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+    // Abre el diálogo de impresión cuando ya cargó el logo
+    window.addEventListener('load', () => setTimeout(() => window.print(), 300));
+<\/script>
+</body>
+</html>`;
+
+            ventana.document.open();
+            ventana.document.write(html);
+            ventana.document.close();
+            ventana.focus();
+        }
+
         // ====================================================================
         // EXPORTAR INVENTARIO WIP 
         // ====================================================================
