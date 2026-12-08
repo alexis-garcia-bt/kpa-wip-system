@@ -1103,7 +1103,7 @@ body { min-height: 100dvh; }
             <div class="card">
                 <h2>
                     <span>Buscador & Mapa de Racks WIP</span>
-                    <button type="button" onclick="exportarInventarioExcel()" style="background: #059669; color: #fff; border: none; padding: 10px 18px; border-radius: 10px; font-weight: 800; font-size: 12px; cursor: pointer; display: flex; align-items: center; gap: 8px; text-transform: uppercase; letter-spacing: 0.5px;">
+                    <button type="button" onclick="exportarInventarioExcel(event)" style="background: #059669; color: #fff; border: none; padding: 10px 18px; border-radius: 10px; font-weight: 800; font-size: 12px; cursor: pointer; display: flex; align-items: center; gap: 8px; text-transform: uppercase; letter-spacing: 0.5px;">
                          Descargar Excel
                     </button>
                 </h2>
@@ -1372,7 +1372,7 @@ body { min-height: 100dvh; }
             <div class="card">
                 <h2>
                     <span>Registro General de Movimientos WIP</span>
-                    <button type="button" onclick="exportarHistorialExcel()" style="background: #059669; color: #fff; border: none; padding: 10px 18px; border-radius: 10px; font-weight: 800; font-size: 12px; cursor: pointer; display: flex; align-items: center; gap: 8px; text-transform: uppercase; letter-spacing: 0.5px;">
+                    <button type="button" onclick="exportarHistorialExcel(event)" style="background: #059669; color: #fff; border: none; padding: 10px 18px; border-radius: 10px; font-weight: 800; font-size: 12px; cursor: pointer; display: flex; align-items: center; gap: 8px; text-transform: uppercase; letter-spacing: 0.5px;">
                          Descargar Excel
                     </button>
                 </h2>
@@ -1968,17 +1968,11 @@ async function cargarPersonalEnLinea() {
             });
         }
 
-       function aplicarFiltrosInventario() {
-    const tbody = document.getElementById('tablaUbicacionBody');
-    if (!tbody) return;
-
-    const texto = (document.getElementById('inputBuscarMaterial').value || '').trim().toUpperCase();
-    const rackSeleccionado = (document.getElementById('filtroRackInventario').value || '').trim().toUpperCase();
-
-    if (!listaInventarioGlobal || listaInventarioGlobal.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted);">No hay materiales en inventario WIP.</td></tr>`;
-        return;
-    }
+       // Tarimas que se ven en la tabla de Inventario WIP con los filtros actuales
+       // (búsqueda + rack; sin Lote 6 ni Piso). La usa la tabla y el Excel.
+       function obtenerTarimasInventarioVisibles() {
+    const texto = (document.getElementById('inputBuscarMaterial')?.value || '').trim().toUpperCase();
+    const rackSeleccionado = (document.getElementById('filtroRackInventario')?.value || '').trim().toUpperCase();
 
     const numRackFiltro = rackSeleccionado
         .replace(/^RACK\s*/i, '')
@@ -2022,6 +2016,19 @@ async function cargarPersonalEnLinea() {
 
         return coincideTexto && coincideRack;
     });
+    return filtrados;
+       }
+
+       function aplicarFiltrosInventario() {
+    const tbody = document.getElementById('tablaUbicacionBody');
+    if (!tbody) return;
+
+    if (!listaInventarioGlobal || listaInventarioGlobal.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted);">No hay materiales en inventario WIP.</td></tr>`;
+        return;
+    }
+
+    const filtrados = obtenerTarimasInventarioVisibles();
 
     if (filtrados.length === 0) {
         tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted);">No se encontraron materiales en este Rack.</td></tr>`;
@@ -2409,98 +2416,274 @@ async function cargarPersonalEnLinea() {
         }
 
         // ====================================================================
-        // EXPORTAR INVENTARIO WIP 
+        // EXPORTACIÓN A EXCEL (.xlsx) CON FORMATO CORPORATIVO KPA
+        // Usa ExcelJS (se carga desde CDN solo al exportar): a diferencia de SheetJS
+        // community, sí escribe colores, bordes, fuentes y anchos de columna en .xlsx.
+        // Solo lee lo que ya está en pantalla: no toca BD ni lógica.
         // ====================================================================
-        async function exportarInventarioExcel() {
-            if (!listaInventarioGlobal || listaInventarioGlobal.length === 0) {
-                try {
-                    const res = await fetch(`${API_URL}/api/materiales`);
-                    if (res.ok) listaInventarioGlobal = await res.json();
-                } catch(e) {}
+        const EXCELJS_URLS = [
+            'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js',
+            'https://unpkg.com/exceljs@4.4.0/dist/exceljs.min.js'
+        ];
+        let promesaExcelJS = null;
+
+        function cargarExcelJS() {
+            if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+            if (promesaExcelJS) return promesaExcelJS;
+            const intentar = (i) => new Promise((resolve, reject) => {
+                if (i >= EXCELJS_URLS.length) return reject(new Error('No se pudo cargar ExcelJS'));
+                const s = document.createElement('script');
+                s.src = EXCELJS_URLS[i];
+                s.onload = () => window.ExcelJS ? resolve(window.ExcelJS) : intentar(i + 1).then(resolve, reject);
+                s.onerror = () => { s.remove(); intentar(i + 1).then(resolve, reject); };
+                document.head.appendChild(s);
+            });
+            promesaExcelJS = intentar(0).catch(e => { promesaExcelJS = null; throw e; });
+            return promesaExcelJS;
+        }
+
+        async function logoKpaBase64() {
+            try {
+                const res = await fetch('logo-kpa.png');
+                if (!res.ok) return null;
+                const blob = await res.blob();
+                return await new Promise(resolve => {
+                    const fr = new FileReader();
+                    fr.onload = () => resolve(String(fr.result).split(',')[1] || null);
+                    fr.onerror = () => resolve(null);
+                    fr.readAsDataURL(blob);
+                });
+            } catch (e) { return null; }
+        }
+
+        // Fecha/hora "de pared" de Monterrey/CDMX guardada como fecha de Excel (sin corrimiento de zona)
+        function fechaExcelMexico(valor, conHora) {
+            if (!valor) return null;
+            const d = new Date(valor);
+            if (isNaN(d.getTime())) return null;
+            const p = {};
+            new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+                .formatToParts(d).forEach(x => { p[x.type] = x.value; });
+            return new Date(Date.UTC(+p.year, +p.month - 1, +p.day, conHora ? +p.hour : 0, conHora ? +p.minute : 0));
+        }
+
+        // "2026-12-05" o "2026-12-05T06:00:00.000Z" -> solo el día, tal como se ve en pantalla
+        function fechaProcesoExcel(valor) {
+            const m = String(valor || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+            return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
+        }
+
+        /**
+         * Genera y descarga un .xlsx con encabezado KPA y tabla formal.
+         * columnas: [{ titulo, ancho?, formato?, alinear? }]  filas: [[valor, ...]]
+         */
+        async function generarReporteExcelKPA({ titulo, hoja, columnas, filas, notas, nombreArchivo }) {
+            const ExcelJS = await cargarExcelJS();
+            const AZUL_KPA = 'FF0A1C42';
+            const FUENTE = 'Calibri';
+            const borde = { style: 'thin', color: { argb: 'FF000000' } };
+            const bordes = { top: borde, left: borde, bottom: borde, right: borde };
+            const nCols = columnas.length;
+
+            const wb = new ExcelJS.Workbook();
+            wb.creator = 'KPA WIP';
+            wb.created = new Date();
+            const ws = wb.addWorksheet(hoja, {
+                properties: { defaultRowHeight: 18 },
+                pageSetup: { orientation: 'landscape', paperSize: 1, fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+                             margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 } },
+                headerFooter: { oddFooter: '&L&"Calibri"&9KPA Packaging && Handling Solutions&R&"Calibri"&9Página &P de &N' }
+            });
+            ws.views = [{ showGridLines: false }];
+
+            // ---- Encabezado del reporte (logo + 3 renglones de texto) ----
+            const logo = await logoKpaBase64();
+            const colTexto = logo ? 2 : 1;
+            const ahora = new Date();
+            const generado = ahora.toLocaleString('es-MX', { timeZone: 'America/Mexico_City', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
+            const lineas = [
+                { texto: 'KPA PACKAGING & HANDLING SOLUTIONS', font: { name: FUENTE, size: 14, bold: true, color: { argb: AZUL_KPA } }, alto: 22 },
+                { texto: titulo, font: { name: FUENTE, size: 12, bold: true, color: { argb: 'FF000000' } }, alto: 18 },
+                { texto: `Fecha de generación: ${generado}`, font: { name: FUENTE, size: 11, color: { argb: 'FF404040' } }, alto: 16 },
+                { texto: notas || '', font: { name: FUENTE, size: 11, italic: true, color: { argb: 'FF404040' } }, alto: 16 }
+            ];
+            lineas.forEach((l, i) => {
+                const r = i + 1;
+                ws.mergeCells(r, colTexto, r, nCols);
+                const c = ws.getCell(r, colTexto);
+                c.value = l.texto;
+                c.font = l.font;
+                c.alignment = { vertical: 'middle', horizontal: 'left' };
+                ws.getRow(r).height = l.alto;
+            });
+            // Línea azul bajo el encabezado
+            for (let c = 1; c <= nCols; c++) ws.getCell(4, c).border = { bottom: { style: 'medium', color: { argb: AZUL_KPA } } };
+            ws.getRow(5).height = 8;
+
+            if (logo) {
+                const idImg = wb.addImage({ base64: logo, extension: 'png' });
+                // 2339x1654 px -> ~95x67 px, dentro de A1:A4
+                ws.addImage(idImg, { tl: { col: 0.08, row: 0.1 }, ext: { width: 95, height: 67 }, editAs: 'oneCell' });
             }
 
-            const listaExportar = (listaInventarioGlobal || []).filter(item => {
-                const r = String(item.rack || '').toUpperCase();
-                const ubi = String(item.ubicacion_destino || '').toUpperCase();
-                return r !== 'LOTE 6' && !ubi.includes('LOTE 6');
+            // ---- Tabla ----
+            const FILA_ENC = 6;
+            const encabezado = ws.getRow(FILA_ENC);
+            columnas.forEach((col, i) => {
+                const c = encabezado.getCell(i + 1);
+                c.value = col.titulo;
+                c.font = { name: FUENTE, size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+                c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: AZUL_KPA } };
+                c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+                c.border = bordes;
+            });
+            encabezado.height = 24;
+
+            filas.forEach((valores, idx) => {
+                const row = ws.getRow(FILA_ENC + 1 + idx);
+                const fondo = idx % 2 === 0 ? 'FFFFFFFF' : 'FFF2F2F2';
+                columnas.forEach((col, i) => {
+                    const c = row.getCell(i + 1);
+                    const v = valores[i];
+                    c.value = (v === undefined || v === null || v === '') ? '—' : v;
+                    c.font = { name: FUENTE, size: 11, color: { argb: 'FF000000' } };
+                    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fondo } };
+                    c.alignment = { vertical: 'middle', horizontal: col.alinear || 'center', wrapText: true, indent: col.alinear === 'left' ? 1 : 0 };
+                    c.border = bordes;
+                    if (col.formato && v !== '' && v != null) c.numFmt = col.formato;
+                });
             });
 
-            if (listaExportar.length === 0) {
-                alert("No hay materiales en el inventario WIP para exportar.");
-                return;
+            // ---- Anchos de columna según el contenido (sin cortar texto) ----
+            const largoTexto = (v, col) => {
+                if (v instanceof Date) return (col.formato || '').includes('hh') ? 17 : 11;
+                if (typeof v === 'number') return v.toLocaleString('es-MX').length + 1;
+                return Math.max(0, ...String(v == null ? '' : v).split('\n').map(t => t.length));
+            };
+            columnas.forEach((col, i) => {
+                const maxContenido = Math.max(largoTexto(col.titulo, col) * 1.1, ...filas.map(f => largoTexto(f[i], col)));
+                const ancho = Math.min(Math.max(Math.ceil(maxContenido) + 3, col.minimo || 10), col.maximo || 60);
+                ws.getColumn(i + 1).width = ancho;
+            });
+            if (logo && ws.getColumn(1).width < 14) ws.getColumn(1).width = 14;
+
+            // Encabezado fijo al hacer scroll + filtros de Excel + repetir encabezado al imprimir
+            ws.views = [{ state: 'frozen', ySplit: FILA_ENC, showGridLines: false }];
+            if (filas.length) ws.autoFilter = { from: { row: FILA_ENC, column: 1 }, to: { row: FILA_ENC + filas.length, column: nCols } };
+            ws.pageSetup.printTitlesRow = `${FILA_ENC}:${FILA_ENC}`;
+
+            const buffer = await wb.xlsx.writeBuffer();
+            const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = nombreArchivo;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 500);
+        }
+
+        function fechaArchivoHoy() {
+            return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
+        }
+
+        async function conBotonOcupado(evento, tarea) {
+            const btn = evento && evento.currentTarget;
+            const textoOriginal = btn ? btn.innerHTML : '';
+            if (btn) { btn.disabled = true; btn.style.opacity = '0.7'; btn.innerHTML = 'Generando Excel...'; }
+            try {
+                await tarea();
+            } catch (e) {
+                console.error('Error al generar Excel:', e);
+                alert('No se pudo generar el Excel. Revisa tu conexión a internet e inténtalo de nuevo.');
+            } finally {
+                if (btn) { btn.disabled = false; btn.style.opacity = ''; btn.innerHTML = textoOriginal; }
             }
-
-            const hoy = new Date().toISOString().split('T')[0];
-            let filasHTML = '';
-
-            listaExportar.forEach(item => {
-                let ubicacionLimpia = (item.ubicacion_destino || 'N/A')
-                    .replace(/RACK\s+R/gi, 'RACK ')
-                    .replace(/Nivel:\s*N/gi, 'Nivel ')
-                    .replace(/Pos:\s*/gi, 'Posición ');
-
-                let fProceso = item.fecha_proceso ? String(item.fecha_proceso).split('T')[0] : 'N/A';
-                let fRegistro = item.fecha_hora ? String(item.fecha_hora).split('T')[0] : 'Reciente';
-
-                filasHTML += `
-                    <tr>
-                        <td style="text-align: center; color: #000000; font-weight: normal;">${(item.proyecto || 'GENERAL').toUpperCase()}</td>
-                        <td style="text-align: center; color: #000000; font-weight: normal;">${item.piezas || 0}</td>
-                        <td style="text-align: center; color: #000000; font-weight: normal;">${ubicacionLimpia}</td>
-                        <td style="text-align: center; color: #000000; font-weight: normal;">${item.personal || item.nombre_operador || 'Operador KPA'}</td>
-                        <td style="text-align: center; color: #000000; font-weight: normal;">${fProceso}</td>
-                        <td style="text-align: center; color: #000000; font-weight: normal;">${fRegistro}</td>
-                    </tr>
-                `;
-            });
-
-            const contenidoExcel = `
-                <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
-                <head>
-                    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
-                    <!--[if gte mso 9]>
-                    <xml>
-                    <x:ExcelWorkbook>
-                        <x:ExcelWorksheets>
-                            <x:ExcelWorksheet>
-                                <x:Name>Inventario_WIP</x:Name>
-                                <x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions>
-                            </x:ExcelWorksheet>
-                        </x:ExcelWorksheets>
-                    </x:ExcelWorkbook>
-                    </xml>
-                    <![endif]-->
-                    <style>
-                        table { border-collapse: collapse; width: 100%; font-family: Calibri, Arial, sans-serif; }
-                        th { background-color: #ffffff; color: #000000; font-weight: normal; text-align: center; padding: 10px 16px; border: 1px solid #000000; font-size: 11pt; }
-                        td { background-color: #ffffff; color: #000000; font-weight: normal; text-align: center; border: 1px solid #000000; padding: 8px 14px; font-size: 10pt; vertical-align: middle; mso-number-format: "\\@"; }
-                    </style>
-                </head>
-                <body>
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>PROYECTO / MATERIAL</th>
-                                <th>PIEZAS DISPONIBLES</th>
-                                <th>UBICACIÓN EN RACK</th>
-                                <th>OPERADOR</th>
-                                <th>FECHA DE PROCESO</th>
-                                <th>FECHA DE REGISTRO</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${filasHTML}
-                        </tbody>
-                    </table>
-                </body>
-                </html>
-            `;
-
-            descargarArchivoExcel(contenidoExcel, `Inventario_WIP_KPA_${hoy}.xls`);
         }
 
         // ====================================================================
-        // EXPORTAR HISTORIAL MOVIMIENTOS (LIMPIO, NEGRO, SIN NEGRITAS, CENTRADO)
+        // EXPORTAR INVENTARIO WIP (mismas tarimas y filtros que la tabla)
+        // ====================================================================
+        // "RACK 7__NIVEL 2__IZQUIERDO__POS 1" -> { rack: 'RACK 7', nivel: '2', lado: 'IZQUIERDO', posicion: '1' }
+        function partesUbicacionInventario(item) {
+            if (item.clave_ubicacion) {
+                const [r, n, l, p] = String(item.clave_ubicacion).split('__');
+                return {
+                    rack: (r || '').replace(/^RACK\s*/i, 'RACK ').trim(),
+                    nivel: (n || '').replace(/^NIVEL\s*/i, '').trim(),
+                    lado: (l || '').trim(),
+                    posicion: (p || '').replace(/^POS\s*/i, '').trim()
+                };
+            }
+            const u = String(item.ubicacion_destino || '');
+            const m = (re) => ((u.match(re) || [])[1] || '').toUpperCase();
+            const rack = m(/RACK\s*R?([0-9A-Z]+)/i);
+            return { rack: rack ? `RACK ${rack}` : (item.rack && item.rack !== 'N/A' ? String(item.rack) : u),
+                     nivel: m(/Nivel:?\s*N?([0-9A-Z]+)/i), lado: m(/Lado:?\s*([A-Z]+)/i), posicion: m(/Pos:?\s*([0-9A-Z]+)/i) };
+        }
+
+        async function exportarInventarioExcel(evento) {
+            await conBotonOcupado(evento || window.event, async () => {
+                if (!listaInventarioGlobal || listaInventarioGlobal.length === 0) {
+                    try {
+                        const res = await fetch(`${API_URL}/api/materiales`);
+                        if (res.ok) listaInventarioGlobal = await res.json();
+                    } catch (e) {}
+                }
+                await obtenerCatalogoEtiqueta();
+
+                const tarimas = obtenerTarimasInventarioVisibles();
+                if (tarimas.length === 0) {
+                    alert("No hay materiales en el inventario WIP para exportar con los filtros actuales.");
+                    return;
+                }
+
+                const filas = tarimas.map(t => {
+                    const ids = (t.ids_movimiento || []).slice().sort((a, b) => a - b);
+                    const u = partesUbicacionInventario(t);
+                    return [
+                        String(t.proyecto_base || t.proyecto || 'GENERAL').toUpperCase(),
+                        ids.length === 1 ? ids[0] : ids.join(', '),
+                        t.componentes.map(c => `${c.nombre}: ${c.piezas.toLocaleString('es-MX')}`).join(', '),
+                        parseInt(t.piezas, 10) || 0,
+                        u.rack,
+                        u.nivel,
+                        u.lado,
+                        u.posicion,
+                        t.personal || t.nombre_operador || 'Operador KPA'
+                    ];
+                });
+
+                const texto = (document.getElementById('inputBuscarMaterial')?.value || '').trim();
+                const rack = (document.getElementById('filtroRackInventario')?.value || '').trim();
+                const filtros = [rack && `Rack: ${rack}`, texto && `Búsqueda: "${texto}"`].filter(Boolean);
+                const totalPiezas = filas.reduce((acc, f) => acc + f[3], 0);
+                const notas = `${filtros.length ? 'Filtros: ' + filtros.join(' · ') : 'Sin filtros (inventario completo en racks)'} · ` +
+                              `${filas.length} tarima${filas.length === 1 ? '' : 's'} · ${totalPiezas.toLocaleString('es-MX')} piezas`;
+
+                await generarReporteExcelKPA({
+                    titulo: 'Reporte de Inventario WIP',
+                    hoja: 'Inventario WIP',
+                    notas,
+                    nombreArchivo: `Inventario_WIP_KPA_${fechaArchivoHoy()}.xlsx`,
+                    columnas: [
+                        { titulo: 'Proyecto', minimo: 14 },
+                        { titulo: 'ID Movimiento', minimo: 14 },
+                        { titulo: 'Componente(s)', alinear: 'left', minimo: 18, maximo: 55 },
+                        { titulo: 'Piezas Totales', formato: '#,##0', minimo: 14 },
+                        { titulo: 'Rack / Ubicación', minimo: 16 },
+                        { titulo: 'Nivel', minimo: 8 },
+                        { titulo: 'Lado', minimo: 12 },
+                        { titulo: 'Posición', minimo: 10 },
+                        { titulo: 'Operador', alinear: 'left', minimo: 18, maximo: 45 }
+                    ],
+                    filas
+                });
+            });
+        }
+
+        // ====================================================================
+        // EXPORTAR HISTORIAL DE MOVIMIENTOS (solo lo visible con los filtros)
         // ====================================================================
         // Paso 6: "REJILLA A: 50, REJILLA B: 30" para las tarimas con varios componentes
         function textoComponentes(item) {
@@ -2508,142 +2691,82 @@ async function cargarPersonalEnLinea() {
             return comps.map(c => `${c.componente}: ${c.piezas}`).join(', ');
         }
 
-        async function exportarHistorialExcel() {
-            if (!listaHistorialGlobal || listaHistorialGlobal.length === 0) {
-                try {
-                    const res = await fetch(`${API_URL}/api/historial`);
-                    if (res.ok) listaHistorialGlobal = await res.json();
-                } catch(e) {}
-            }
-
-            if (!listaHistorialGlobal || listaHistorialGlobal.length === 0) {
-                alert("No hay movimientos registrados en la base de datos para exportar.");
-                return;
-            }
-
-            const hoy = new Date().toISOString().split('T')[0];
-            const textoFiltro = (document.getElementById('filtroHistorial')?.value || '').trim().toUpperCase();
-            const fDesde = document.getElementById('filtroFechaDesde')?.value;
-            const fHasta = document.getElementById('filtroFechaHasta')?.value;
-
-            const datosFiltrados = listaHistorialGlobal.filter(item => {
-                const proy = (item.tipo_proyecto || item.proyecto || '').toUpperCase() + ' ' + textoComponentes(item).toUpperCase();
-                const op = (item.nombre_operador || item.personal || '').toUpperCase();
-                const tipo = (item.tipo_movimiento || '').toUpperCase();
-                const ubi = (item.ubicacion_destino || item.ubicacion_origen || '').toUpperCase();
-
-                const coincideTexto = !textoFiltro || proy.includes(textoFiltro) || op.includes(textoFiltro) || tipo.includes(textoFiltro) || ubi.includes(textoFiltro);
-
-                let fechaItem = '';
-                if (item.fecha_hora) {
-                    const d = new Date(item.fecha_hora);
-                    fechaItem = !isNaN(d.getTime()) ? d.toISOString().split('T')[0] : String(item.fecha_hora).split('T')[0];
-                }
-
-                const coincideDesde = !fDesde || (fechaItem && fechaItem >= fDesde);
-                const coincideHasta = !fHasta || (fechaItem && fechaItem <= fHasta);
-
-                return coincideTexto && coincideDesde && coincideHasta;
-            });
-
-            if (datosFiltrados.length === 0) {
-                alert("No se encontraron movimientos con los filtros aplicados.");
-                return;
-            }
-
-            let filasHTML = '';
-
-            datosFiltrados.forEach(item => {
-                let ubicacionLimpia = (item.ubicacion_destino || item.ubicacion_origen || 'N/A')
-                    .replace(/RACK\s+R/gi, 'RACK ')
-                    .replace(/Nivel:\s*N/gi, 'Nivel ')
-                    .replace(/Pos:\s*/gi, 'Posición ');
-
-                let fProc = item.fecha_proceso ? String(item.fecha_proceso).split('T')[0] : 'N/A';
-                let fReg = 'Reciente';
-                if (item.fecha_hora) {
-                    const d = new Date(item.fecha_hora);
-                    fReg = !isNaN(d.getTime()) 
-                        ? d.toLocaleString('es-MX', { timeZone: 'America/Mexico_City' }) 
-                        : String(item.fecha_hora);
-                }
-
-                filasHTML += `
-                    <tr>
-                        <td style="text-align: center; color: #000000; font-weight: normal;">#${item.id || item.id_movimiento || 'KPA'}</td>
-                        <td style="text-align: center; color: #000000; font-weight: normal;">${(item.tipo_proyecto || item.proyecto || 'EXP').toUpperCase()}</td>
-                        <td style="text-align: center; color: #000000; font-weight: normal;">${textoComponentes(item) || 'N/A'}</td>
-                        <td style="text-align: center; color: #000000; font-weight: normal;">${item.tipo_movimiento || 'ENTRADA'}</td>
-                        <td style="text-align: center; color: #000000; font-weight: normal;">${item.piezas || 0}</td>
-                        <td style="text-align: center; color: #000000; font-weight: normal;">${item.nombre_operador || item.personal || 'Operador KPA'}</td>
-                        <td style="text-align: center; color: #000000; font-weight: normal;">${ubicacionLimpia}</td>
-                        <td style="text-align: center; color: #000000; font-weight: normal;">${fProc}</td>
-                        <td style="text-align: center; color: #000000; font-weight: normal;">${fReg}</td>
-                    </tr>
-                `;
-            });
-
-            const contenidoExcel = `
-                <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
-                <head>
-                    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
-                    <!--[if gte mso 9]>
-                    <xml>
-                    <x:ExcelWorkbook>
-                        <x:ExcelWorksheets>
-                            <x:ExcelWorksheet>
-                                <x:Name>Historial_Movimientos</x:Name>
-                                <x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions>
-                            </x:ExcelWorksheet>
-                        </x:ExcelWorksheets>
-                    </x:ExcelWorkbook>
-                    </xml>
-                    <![endif]-->
-                    <style>
-                        table { border-collapse: collapse; width: 100%; font-family: Calibri, Arial, sans-serif; }
-                        th { background-color: #ffffff; color: #000000; font-weight: normal; text-align: center; padding: 10px 16px; border: 1px solid #000000; font-size: 11pt; }
-                        td { background-color: #ffffff; color: #000000; font-weight: normal; text-align: center; border: 1px solid #000000; padding: 8px 14px; font-size: 10pt; vertical-align: middle; mso-number-format: "\\@"; }
-                    </style>
-                </head>
-                <body>
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>FOLIO ID</th>
-                                <th>PROYECTO / MATERIAL</th>
-                                <th>COMPONENTES</th>
-                                <th>TIPO MOVIMIENTO</th>
-                                <th>PIEZAS</th>
-                                <th>OPERADOR</th>
-                                <th>UBICACIÓN Y TRAYECTO</th>
-                                <th>FECHA DE PROCESO</th>
-                                <th>FECHA Y HORA REGISTRO</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${filasHTML}
-                        </tbody>
-                    </table>
-                </body>
-                </html>
-            `;
-
-            descargarArchivoExcel(contenidoExcel, `Historial_Movimientos_KPA_${hoy}.xls`);
+        // Proyecto base y nombres de componentes de un movimiento:
+        //   tarima con varios componentes -> "REJILLA A, REJILLA B"
+        //   "EXP0001-REJILLA A" (un componente / salida por componente) -> "REJILLA A"
+        function proyectoYComponentesMovimiento(item, catalogo) {
+            const proyecto = String(item.tipo_proyecto || item.proyecto || 'EXP').toUpperCase().trim();
+            const comps = Array.isArray(item.componentes) ? item.componentes : [];
+            if (comps.length) return { proyecto, componentes: comps.map(c => c.componente).join(', ') };
+            const { base, componente } = separarProyectoComponente(proyecto, catalogo);
+            return componente ? { proyecto: base, componentes: componente } : { proyecto, componentes: '' };
         }
 
-        // Función de descarga del navegador
-        function descargarArchivoExcel(htmlString, nombreArchivo) {
-            const blob = new Blob([htmlString], { type: 'application/vnd.ms-excel;charset=utf-8;' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = nombreArchivo;
-            document.body.appendChild(a);
-            a.click();
-            setTimeout(() => {
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-            }, 300);
+        async function exportarHistorialExcel(evento) {
+            await conBotonOcupado(evento || window.event, async () => {
+                if (!listaHistorialGlobal || listaHistorialGlobal.length === 0) {
+                    try {
+                        const res = await fetch(`${API_URL}/api/historial`);
+                        if (res.ok) listaHistorialGlobal = await res.json();
+                    } catch (e) {}
+                }
+                if (!listaHistorialGlobal || listaHistorialGlobal.length === 0) {
+                    alert("No hay movimientos registrados en la base de datos para exportar.");
+                    return;
+                }
+                const catalogo = await obtenerCatalogoEtiqueta();
+
+                const movimientos = obtenerMovimientosVisibles();
+                if (movimientos.length === 0) {
+                    alert("No se encontraron movimientos con los filtros aplicados.");
+                    return;
+                }
+
+                const filas = movimientos.map(item => {
+                    const esSalida = (item.tipo_movimiento || '').toUpperCase() === 'SALIDA';
+                    const { proyecto, componentes } = proyectoYComponentesMovimiento(item, catalogo);
+                    const id = item.id || item.id_movimiento;
+                    return [
+                        id ? Number(id) : '',
+                        proyecto,
+                        componentes,
+                        item.tipo_movimiento || 'ENTRADA',
+                        parseInt(item.piezas, 10) || 0,
+                        item.nombre_operador || item.personal || 'Operador KPA',
+                        limpiarTextoUbicacion(item.ubicacion_origen) || 'SIN REGISTRO',
+                        limpiarTextoUbicacion(item.ubicacion_destino) || (esSalida ? 'BASURA / SCRAP' : 'N/A'),
+                        fechaExcelMexico(item.fecha_hora, true) || (item.fecha_hora ? String(item.fecha_hora) : ''),
+                        fechaProcesoExcel(item.fecha_proceso)
+                    ];
+                });
+
+                const texto = (document.getElementById('filtroHistorial')?.value || '').trim();
+                const fmt = f => f ? f.split('-').reverse().join('/') : '';
+                const fDesde = document.getElementById('filtroFechaDesde')?.value;
+                const fHasta = document.getElementById('filtroFechaHasta')?.value;
+                const filtros = [texto && `Búsqueda: "${texto}"`, fDesde && `Desde: ${fmt(fDesde)}`, fHasta && `Hasta: ${fmt(fHasta)}`].filter(Boolean);
+                const notas = `${filtros.length ? 'Filtros: ' + filtros.join(' · ') : 'Sin filtros'} · ${filas.length} movimiento${filas.length === 1 ? '' : 's'}`;
+
+                await generarReporteExcelKPA({
+                    titulo: 'Reporte de Movimientos WIP',
+                    hoja: 'Movimientos WIP',
+                    notas,
+                    nombreArchivo: `Movimientos_WIP_KPA_${fechaArchivoHoy()}.xlsx`,
+                    columnas: [
+                        { titulo: 'ID', minimo: 8 },
+                        { titulo: 'Proyecto', minimo: 14 },
+                        { titulo: 'Componente(s)', alinear: 'left', minimo: 18, maximo: 50 },
+                        { titulo: 'Tipo Movimiento', minimo: 16 },
+                        { titulo: 'Cantidad', formato: '#,##0', minimo: 11 },
+                        { titulo: 'Operador', alinear: 'left', minimo: 18, maximo: 45 },
+                        { titulo: 'Ubicación Origen', alinear: 'left', minimo: 18, maximo: 48 },
+                        { titulo: 'Ubicación Destino', alinear: 'left', minimo: 18, maximo: 48 },
+                        { titulo: 'Fecha Registro', formato: 'dd/mm/yyyy hh:mm AM/PM', minimo: 21 },
+                        { titulo: 'Fecha Proceso', formato: 'dd/mm/yyyy', minimo: 14 }
+                    ],
+                    filas
+                });
+            });
         }
         
         
@@ -3092,20 +3215,14 @@ document.addEventListener('click', (e) => {
             return t;
         }
 
-        function aplicarFiltrosHistorial() {
-            const tbody = document.getElementById('tablaHistorialBody');
-            if (!tbody) return;
-
+        // Movimientos que se ven en la tabla con los filtros actuales
+        // (búsqueda, Fecha Desde, Fecha Hasta). La usa la tabla y el Excel.
+        function obtenerMovimientosVisibles() {
             const texto = (document.getElementById('filtroHistorial')?.value || '').trim().toUpperCase();
             const fechaDesde = document.getElementById('filtroFechaDesde')?.value;
             const fechaHasta = document.getElementById('filtroFechaHasta')?.value;
 
-            if (!listaHistorialGlobal || listaHistorialGlobal.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; color: var(--text-muted);">Sin movimientos registrados.</td></tr>';
-                return;
-            }
-
-            const filtrados = listaHistorialGlobal.filter(item => {
+            return (listaHistorialGlobal || []).filter(item => {
                 // Excluye movimientos exclusivos de Lote 6 (no tocaron racks WIP)
                 const orig = (item.ubicacion_origen || '').toUpperCase();
                 const dest = (item.ubicacion_destino || '').toUpperCase();
@@ -3140,6 +3257,18 @@ document.addEventListener('click', (e) => {
 
                 return coincideTexto && coincideDesde && coincideHasta;
             });
+        }
+
+        function aplicarFiltrosHistorial() {
+            const tbody = document.getElementById('tablaHistorialBody');
+            if (!tbody) return;
+
+            if (!listaHistorialGlobal || listaHistorialGlobal.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; color: var(--text-muted);">Sin movimientos registrados.</td></tr>';
+                return;
+            }
+
+            const filtrados = obtenerMovimientosVisibles();
 
             if (filtrados.length === 0) {
                 tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; color: var(--text-muted);">No se encontraron movimientos con los filtros aplicados.</td></tr>';
