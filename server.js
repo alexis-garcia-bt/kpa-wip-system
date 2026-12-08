@@ -398,6 +398,64 @@ app.get('/api/historial', (req, res) => {
     }));
 });
 
+// ===================== AVISOS A TELEGRAM =====================
+// Envía un aviso al grupo cada vez que se guarda una ENTRADA, SALIDA o REUBICACIÓN.
+// Token y chat se leen SOLO de variables de entorno (TELEGRAM_TOKEN, TELEGRAM_CHAT_ID).
+// Es "fire-and-forget": nunca bloquea ni retrasa la respuesta, y si falla solo se registra en el log.
+const escaparHtml = (v) => String(v ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const TIPOS_TELEGRAM = {
+    ENTRADA: '📥 ENTRADA',
+    SALIDA: '📤 SALIDA',
+    REUBICACION: '🔄 REUBICACIÓN'
+};
+
+let avisoTelegramSinConfig = false;
+function enviarAvisoTelegram(mov) {
+    try {
+        const tipo = String(mov.tipo || '').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+        if (!TIPOS_TELEGRAM[tipo]) return;
+
+        const token = process.env.TELEGRAM_TOKEN;
+        const chatId = process.env.TELEGRAM_CHAT_ID;
+        if (!token || !chatId) {
+            if (!avisoTelegramSinConfig) {
+                console.log(' [KPA Telegram]: TELEGRAM_TOKEN o TELEGRAM_CHAT_ID no configurados; no se envían avisos.');
+                avisoTelegramSinConfig = true;
+            }
+            return;
+        }
+
+        const comps = Array.isArray(mov.componentes) ? mov.componentes : [];
+        const lineasComp = comps.length
+            ? comps.map(c => `  • ${escaparHtml(c.nombre)}: ${escaparHtml(c.piezas)} pzs`).join('\n')
+            : '  • —';
+        const texto = [
+            `<b>${TIPOS_TELEGRAM[tipo]}</b>`,
+            `<b>Proyecto:</b> ${escaparHtml(mov.proyecto)}`,
+            `<b>Componente(s):</b>`,
+            lineasComp,
+            `<b>Cantidad:</b> ${escaparHtml(mov.cantidad)} pzs`,
+            `<b>Operador:</b> ${escaparHtml(mov.operador)}`,
+            `<b>Ubicación:</b> ${escaparHtml(mov.origen || 'N/A')} → ${escaparHtml(mov.destino || 'N/A')}`
+        ].join('\n');
+
+        fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: chatId, text: texto.slice(0, 4000), parse_mode: 'HTML', disable_web_page_preview: true }),
+            signal: AbortSignal.timeout(8000)
+        })
+            .then(async (r) => {
+                if (!r.ok) console.error(` [KPA Telegram]: respuesta ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`);
+            })
+            .catch((err) => console.error(' [KPA Telegram]: no se pudo enviar el aviso:', err.message));
+    } catch (err) {
+        console.error(' [KPA Telegram]: error armando el aviso:', err.message);
+    }
+}
+
 // Registro de movimientos con sanitización limpia (Paso 1) y seguridad
 app.post('/api/movimientos', (req, res) => {
     if (!db) {
@@ -602,6 +660,25 @@ app.post('/api/movimientos', (req, res) => {
             nombreOperadorVal
         ];
 
+        // Datos para el aviso de Telegram (se envía solo después de guardar con éxito)
+        const avisar = () => enviarAvisoTelegram({
+            tipo: tipoMov,
+            proyecto: componentesSalida
+                ? (data.proyecto_base || componentesSalida[0].proyecto)
+                : proyectoVal,
+            componentes: componentesTarima
+                ? componentesTarima.map(c => ({ nombre: c.componente, piezas: c.piezas }))
+                : componentesSalida
+                    ? componentesSalida.map(c => ({ nombre: c.proyecto, piezas: c.piezas }))
+                    : [{ nombre: proyectoVal, piezas: piezasVal }],
+            cantidad: componentesSalida
+                ? componentesSalida.reduce((acc, c) => acc + c.piezas, 0)
+                : piezasVal,
+            operador: nombreOperadorVal,
+            origen: ubicacionOrigenVal,
+            destino: ubicacionDestinoVal
+        });
+
         validarUbicacionEntrada(() => {
             if (componentesSalida) {
                 // Mismo renglón que una SALIDA normal, cambiando solo proyecto y piezas por componente
@@ -618,6 +695,7 @@ app.post('/api/movimientos', (req, res) => {
                         return res.status(500).json({ success: false, error: err.message });
                     }
                     res.json({ success: true, id: resultado.insertId, renglones: filasSalida.length });
+                    avisar();
                 });
             }
             if (!componentesTarima) {
@@ -627,6 +705,7 @@ app.post('/api/movimientos', (req, res) => {
                         return res.status(500).json({ success: false, error: err.message });
                     }
                     res.json({ success: true, id: resultado.insertId });
+                    avisar();
                 });
             }
 
@@ -651,6 +730,7 @@ app.post('/api/movimientos', (req, res) => {
                                 if (errCommit) return fallar(errCommit);
                                 con.release();
                                 res.json({ success: true, id: idMov, componentes: componentesTarima, piezas: piezasVal });
+                                avisar();
                             });
                         });
                     });
