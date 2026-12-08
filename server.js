@@ -172,11 +172,23 @@ app.get('/api/materiales', (req, res) => {
                     if (matchN) n = matchN[1].toUpperCase().replace('NIVEL', '').replace('N', '').trim();
                     if (matchL) l = matchL[1].toUpperCase().trim();
                     if (matchP) p = matchP[1].toUpperCase().trim();
+
+                    // Origen en suelo: "Procedencia: PISO" / "Procedencia: LOTE 6"
+                    const matchSuelo = textoUbicacion.match(/Procedencia:\s*(PISO|LOTE\s*6)/i);
+                    if (matchSuelo) {
+                        r = matchSuelo[1].toUpperCase().replace(/\s+/g, ' ');
+                        n = 'SUELO'; l = 'SUELO'; p = '1';
+                    }
                 }
 
                 if (rackVal && rackVal !== 'N/A') r = rackVal.toString().toUpperCase().replace('RACK', '').replace('R', '').trim();
                 if (nivelVal && nivelVal !== 'N/A') n = nivelVal.toString().toUpperCase().replace('NIVEL', '').replace('N', '').trim();
-                if (ladoVal && ladoVal !== 'N/A') l = ladoVal.toString().toUpperCase().trim();
+                // Solo la primera palabra del lado ("DERECHO [CON ESPACIO]" -> "DERECHO"),
+                // igual que el texto "Lado: DERECHO" de la ubicación de origen
+                if (ladoVal && ladoVal !== 'N/A') {
+                    const primera = ladoVal.toString().toUpperCase().match(/[0-9A-Z]+/);
+                    if (primera) l = primera[0];
+                }
                 if (posVal && posVal !== 'N/A') p = posVal.toString().toUpperCase().trim();
 
                 return `${proy}__RACK ${r}__NIVEL ${n}__${l}__POS ${p}`;
@@ -241,6 +253,14 @@ app.get('/api/materiales', (req, res) => {
 
                     if (inventarioMap[claveOrigen]) {
                         inventarioMap[claveOrigen].piezas -= cant;
+                    } else {
+                        // Mismo respaldo que SALIDA: descuenta del primer hueco del proyecto con piezas suficientes
+                        for (let k in inventarioMap) {
+                            if (k.startsWith(`${proy}__`) && k !== claveDestino && inventarioMap[k].piezas >= cant) {
+                                inventarioMap[k].piezas -= cant;
+                                break;
+                            }
+                        }
                     }
 
                     if (!inventarioMap[claveDestino]) {
