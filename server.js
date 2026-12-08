@@ -72,6 +72,53 @@ db.query("ALTER TABLE operadores ADD COLUMN last_seen DATETIME NULL", (err) => {
     if (err && err.code !== 'ER_DUP_FIELDNAME') console.log("Nota last_seen:", err.message);
     else console.log(" [KPA BD]: Columna 'last_seen' verificada.");
 });
+// Paso 6: detalle de componentes por tarima (una ENTRADA puede traer varios componentes)
+db.query(`
+    CREATE TABLE IF NOT EXISTS tarima_componentes (
+        id_componente   INT AUTO_INCREMENT PRIMARY KEY,
+        id_movimiento   INT          NOT NULL,
+        proyecto_base   VARCHAR(100) NOT NULL,
+        componente      VARCHAR(60)  NOT NULL,
+        piezas          INT          NOT NULL,
+        creado_en       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_tc_movimiento (id_movimiento),
+        INDEX idx_tc_proyecto (proyecto_base, componente),
+        UNIQUE KEY uq_tc_mov_comp (id_movimiento, componente),
+        CONSTRAINT fk_tc_movimiento FOREIGN KEY (id_movimiento)
+            REFERENCES movimientos (id_movimiento) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+`, (err) => {
+    if (err) console.log("Nota tarima_componentes:", err.message);
+    else console.log(" [KPA BD]: Tabla 'tarima_componentes' verificada.");
+});
+
+// Lee los componentes y los agrupa por id_movimiento. Si la tabla aún no existe, regresa {}.
+function cargarComponentesPorMovimiento(cb) {
+    db.query("SELECT id_movimiento, componente, piezas FROM tarima_componentes ORDER BY id_componente ASC", (err, filas) => {
+        const mapa = {};
+        if (!err && filas) {
+            filas.forEach(f => {
+                (mapa[f.id_movimiento] = mapa[f.id_movimiento] || []).push({ componente: f.componente, piezas: f.piezas });
+            });
+        }
+        cb(mapa);
+    });
+}
+
+// Valida y normaliza el array de componentes de una tarima. Regresa { lista } o { error }.
+function normalizarComponentes(raw) {
+    if (!Array.isArray(raw)) return { lista: null };
+    if (raw.length === 0 || raw.length > 20) return { error: 'La tarima debe tener entre 1 y 20 componentes.' };
+    const agrupados = {};
+    for (const c of raw) {
+        const nombre = String((c && c.componente) || '').toUpperCase().trim().slice(0, 60);
+        const pzas = Number(c && c.piezas);
+        if (!nombre) return { error: 'Cada componente necesita un nombre.' };
+        if (!Number.isInteger(pzas) || pzas <= 0) return { error: `Piezas inválidas para ${nombre}.` };
+        agrupados[nombre] = (agrupados[nombre] || 0) + pzas;
+    }
+    return { lista: Object.entries(agrupados).map(([componente, piezas]) => ({ componente, piezas })) };
+}
 
 // Endpoints de la API
 app.get('/api/proyecto/:query', (req, res) => {
@@ -102,7 +149,7 @@ app.get('/api/materiales', (req, res) => {
 
         const sql = `SELECT * FROM movimientos ORDER BY fecha_hora ASC, 1 ASC`;
 
-        db.query(sql, (err, filas) => {
+        cargarComponentesPorMovimiento((compsPorMov) => db.query(sql, (err, filas) => {
             if (err) {
                 console.error("Error al consultar movimientos:", err.message);
                 return res.json([]);
@@ -142,6 +189,13 @@ app.get('/api/materiales', (req, res) => {
                 const cant = parseInt(item.piezas !== undefined ? item.piezas : (item.cantidad || 0), 10) || 0;
 
                 if (tipo === 'ENTRADA') {
+                  // Tarima con varios componentes: cada uno cuenta como "BASE-COMPONENTE" en la misma ubicación
+                  const compsTarima = compsPorMov[item.id_movimiento];
+                  const partes = (compsTarima && compsTarima.length)
+                      ? compsTarima.map(c => ({ proy: `${proy}-${String(c.componente).toUpperCase().trim()}`, cant: parseInt(c.piezas, 10) || 0 }))
+                      : [{ proy, cant }];
+
+                  partes.forEach(({ proy, cant }) => {
                     const clave = generarClaveUbicacion(proy, item.rack, item.nivel, item.lado, item.posicion, item.ubicacion_destino);
 
                     if (!inventarioMap[clave]) {
@@ -162,6 +216,7 @@ app.get('/api/materiales', (req, res) => {
                     if (item.fecha_proceso) inventarioMap[clave].fecha_proceso = item.fecha_proceso;
                     inventarioMap[clave].fecha_hora = item.fecha_hora || inventarioMap[clave].fecha_hora;
                     inventarioMap[clave].personal = item.nombre_operador || item.personal || inventarioMap[clave].personal;
+                  });
 
                 } else if (tipo === 'SALIDA') {
                     // Busca la coordenada exacta de origen de donde se retiró
@@ -216,7 +271,7 @@ app.get('/api/materiales', (req, res) => {
 
             listaActiva.sort((a, b) => new Date(b.fecha_hora) - new Date(a.fecha_hora));
             res.json(listaActiva);
-        });
+        }));
     } catch (error) {
         console.error("Excepción crítica en /api/materiales:", error);
         res.json([]);
@@ -245,7 +300,7 @@ app.get('/api/historial', (req, res) => {
     const sql = `SELECT * FROM movimientos ORDER BY fecha_hora DESC LIMIT 50`;
     if (!estaConectado || !db) return res.json([]);
     
-    db.query(sql, (err, filas) => {
+    cargarComponentesPorMovimiento((compsPorMov) => db.query(sql, (err, filas) => {
         if (err) return res.json([]);
         res.json(filas.map(item => {
             const operadorDinamico = item.nombre_operador && item.nombre_operador.trim() !== '' 
@@ -255,10 +310,11 @@ app.get('/api/historial', (req, res) => {
                 ...item,
                 operador: operadorDinamico,
                 personal: operadorDinamico,
-                nombre_operador: operadorDinamico
+                nombre_operador: operadorDinamico,
+                componentes: compsPorMov[item.id_movimiento] || []
             };
         }));
-    });
+    }));
 });
 
 // Registro de movimientos con sanitización limpia (Paso 1) y seguridad
@@ -269,6 +325,14 @@ app.post('/api/movimientos', (req, res) => {
 
     const data = req.body || {};
     const tipoMov = (data.tipo_movimiento || 'REGISTRO').toUpperCase();
+
+    // Paso 6: una ENTRADA puede traer varios componentes en la misma tarima
+    let componentesTarima = null;
+    if (tipoMov === 'ENTRADA' && data.componentes !== undefined) {
+        const { lista, error } = normalizarComponentes(data.componentes);
+        if (error) return res.status(400).json({ success: false, error });
+        componentesTarima = lista;
+    }
 
     // 1. VALIDACIÓN DE SEGURIDAD (Solo si viene un id_material explícito)
     const validarExistencia = (callback) => {
@@ -398,29 +462,66 @@ const validarRackOcupado = (cb) => {
         `;
         
 
-                     validarRackOcupado(() => {
-                    db.query(sqlInsert, [
-                        idMaterialVal,
-                        idOperadorVal,
-                        tipoMov,
-                        data.proyecto ? data.proyecto.toUpperCase().trim() : 'GENERAL',
-                        data.piezas || 0,
-                        fechaProcesoVal,
-                        ubicacionOrigenVal,
-                        ubicacionDestinoVal,
-                        rackDestinoFinal,
-                        nivelDestinoFinal,
-                        ladoDestinoFinal,
-                        posDestinoFinal,
-                        nombreOperadorVal
-                    ], (err, resultado) => {
-                        if (err) {
-                            console.error("Error al insertar en BD:", err.message);
-                            return res.status(500).json({ success: false, error: err.message });
-                        }
-                        res.json({ success: true, id: resultado.insertId });
+        const proyectoVal = componentesTarima
+            ? String(data.proyecto_base || data.proyecto || 'GENERAL').toUpperCase().trim()
+            : (data.proyecto ? data.proyecto.toUpperCase().trim() : 'GENERAL');
+        const piezasVal = componentesTarima
+            ? componentesTarima.reduce((acc, c) => acc + c.piezas, 0)
+            : (data.piezas || 0);
+        const valoresInsert = [
+            idMaterialVal,
+            idOperadorVal,
+            tipoMov,
+            proyectoVal,
+            piezasVal,
+            fechaProcesoVal,
+            ubicacionOrigenVal,
+            ubicacionDestinoVal,
+            rackDestinoFinal,
+            nivelDestinoFinal,
+            ladoDestinoFinal,
+            posDestinoFinal,
+            nombreOperadorVal
+        ];
+
+        validarRackOcupado(() => {
+            if (!componentesTarima) {
+                return db.query(sqlInsert, valoresInsert, (err, resultado) => {
+                    if (err) {
+                        console.error("Error al insertar en BD:", err.message);
+                        return res.status(500).json({ success: false, error: err.message });
+                    }
+                    res.json({ success: true, id: resultado.insertId });
+                });
+            }
+
+            // Tarima con componentes: movimiento + detalle en una sola transacción
+            db.getConnection((errCon, con) => {
+                if (errCon) return res.status(500).json({ success: false, error: errCon.message });
+                const fallar = (err) => con.rollback(() => {
+                    con.release();
+                    console.error("Error al guardar tarima:", err.message);
+                    res.status(500).json({ success: false, error: err.message });
+                });
+
+                con.beginTransaction((errTx) => {
+                    if (errTx) { con.release(); return res.status(500).json({ success: false, error: errTx.message }); }
+                    con.query(sqlInsert, valoresInsert, (errMov, resultado) => {
+                        if (errMov) return fallar(errMov);
+                        const idMov = resultado.insertId;
+                        const filasComp = componentesTarima.map(c => [idMov, proyectoVal, c.componente, c.piezas]);
+                        con.query("INSERT INTO tarima_componentes (id_movimiento, proyecto_base, componente, piezas) VALUES ?", [filasComp], (errComp) => {
+                            if (errComp) return fallar(errComp);
+                            con.commit((errCommit) => {
+                                if (errCommit) return fallar(errCommit);
+                                con.release();
+                                res.json({ success: true, id: idMov, componentes: componentesTarima, piezas: piezasVal });
+                            });
+                        });
                     });
                 });
+            });
+        });
     });
 });
 

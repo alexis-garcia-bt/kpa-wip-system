@@ -754,8 +754,8 @@ body { min-height: 100dvh; }
                         <div id="sugerenciasLista" class="sugerencias-lista"></div>
                     </div>
 
-                    <!-- 2. COMPONENTE -->
-                    <div class="form-group">
+                    <!-- 2. COMPONENTE (SALIDA / REUBICACIÓN: un solo componente) -->
+                    <div class="form-group" id="grupoComponenteSimple">
                         <label for="selectComponente">Componente que se está moviendo:</label>
                         <select id="selectComponente" onchange="actualizarVistaPreviaComponente()" required style="margin-bottom: 8px;">
                             <option value="">-- SELECCIONA EL COMPONENTE --</option>
@@ -778,9 +778,17 @@ body { min-height: 100dvh; }
                     </div>
 
                     <!-- 3. PIEZAS -->
-                    <div class="form-group">
+                    <div class="form-group" id="grupoPiezasSimple">
                         <label for="inputPiezas">Cantidad de Piezas Movidas:</label>
                         <input type="number" id="inputPiezas" inputmode="numeric" placeholder="EJ. 150" min="1" onkeydown="evitarEnterEnvio(event)" required>
+                    </div>
+
+                    <!-- 2-3. COMPONENTES DE LA TARIMA (solo ENTRADA: varios componentes por tarima) -->
+                    <div class="form-group" id="bloqueComponentesTarima" style="display:none;">
+                        <label>Componentes en esta tarima:</label>
+                        <div id="listaComponentesTarima"></div>
+                        <button type="button" onclick="agregarFilaComponente()" style="background: transparent; color: var(--kpa-cyan); border: 1px dashed var(--kpa-cyan); padding: 10px 14px; border-radius: 10px; font-weight: 800; font-size: 12px; cursor: pointer; width: 100%; text-transform: uppercase; letter-spacing: 0.5px;">+ Agregar componente</button>
+                        <div id="totalComponentesTarima" style="margin-top: 8px; font-size: 12px; font-weight: bold; color: var(--warning);"></div>
                     </div>
 
                     <!-- 4. FECHA PROCESO -->
@@ -1927,6 +1935,12 @@ async function cargarPersonalEnLinea() {
         // ====================================================================
         // EXPORTAR HISTORIAL MOVIMIENTOS (LIMPIO, NEGRO, SIN NEGRITAS, CENTRADO)
         // ====================================================================
+        // Paso 6: "REJILLA A: 50, REJILLA B: 30" para las tarimas con varios componentes
+        function textoComponentes(item) {
+            const comps = Array.isArray(item && item.componentes) ? item.componentes : [];
+            return comps.map(c => `${c.componente}: ${c.piezas}`).join(', ');
+        }
+
         async function exportarHistorialExcel() {
             if (!listaHistorialGlobal || listaHistorialGlobal.length === 0) {
                 try {
@@ -1946,7 +1960,7 @@ async function cargarPersonalEnLinea() {
             const fHasta = document.getElementById('filtroFechaHasta')?.value;
 
             const datosFiltrados = listaHistorialGlobal.filter(item => {
-                const proy = (item.tipo_proyecto || item.proyecto || '').toUpperCase();
+                const proy = (item.tipo_proyecto || item.proyecto || '').toUpperCase() + ' ' + textoComponentes(item).toUpperCase();
                 const op = (item.nombre_operador || item.personal || '').toUpperCase();
                 const tipo = (item.tipo_movimiento || '').toUpperCase();
                 const ubi = (item.ubicacion_destino || item.ubicacion_origen || '').toUpperCase();
@@ -1991,6 +2005,7 @@ async function cargarPersonalEnLinea() {
                     <tr>
                         <td style="text-align: center; color: #000000; font-weight: normal;">#${item.id || item.id_movimiento || 'KPA'}</td>
                         <td style="text-align: center; color: #000000; font-weight: normal;">${(item.tipo_proyecto || item.proyecto || 'EXP').toUpperCase()}</td>
+                        <td style="text-align: center; color: #000000; font-weight: normal;">${textoComponentes(item) || 'N/A'}</td>
                         <td style="text-align: center; color: #000000; font-weight: normal;">${item.tipo_movimiento || 'ENTRADA'}</td>
                         <td style="text-align: center; color: #000000; font-weight: normal;">${item.piezas || 0}</td>
                         <td style="text-align: center; color: #000000; font-weight: normal;">${item.nombre_operador || item.personal || 'Operador KPA'}</td>
@@ -2029,6 +2044,7 @@ async function cargarPersonalEnLinea() {
                             <tr>
                                 <th>FOLIO ID</th>
                                 <th>PROYECTO / MATERIAL</th>
+                                <th>COMPONENTES</th>
                                 <th>TIPO MOVIMIENTO</th>
                                 <th>PIEZAS</th>
                                 <th>OPERADOR</th>
@@ -2148,6 +2164,8 @@ async function cargarPersonalEnLinea() {
     const destinoRackContainer = document.getElementById('destinoRackContainer');
     const destinoSalidaContainer = document.getElementById('destinoSalidaContainer');
 
+    configurarModoComponentes(tipo === 'ENTRADA');
+
     if (tipo === 'ENTRADA') {
         bloqueOrigen.style.display = 'block';
         bloqueDestino.style.display = 'block';
@@ -2246,6 +2264,7 @@ document.addEventListener('click', (e) => {
 });
 
        
+            let confirmarRackOcupadoPendiente = false;
             async function registrarMovimiento(e) {
             e.preventDefault();
             
@@ -2256,7 +2275,24 @@ document.addEventListener('click', (e) => {
             const componenteElegido = compSel === 'OTRO' ? compOtro : compSel;
             const proyecto = componenteElegido ? `${proyBase}-${componenteElegido}` : proyBase;
 
-            const piezas = document.getElementById('inputPiezas').value;
+            // ENTRADA: la tarima puede traer varios componentes
+            const esEntrada = tipoMovimientoSeleccionado === 'ENTRADA';
+            const componentesTarima = esEntrada ? obtenerComponentesTarima() : null;
+            if (esEntrada) {
+                if (componentesTarima.length === 0) {
+                    alert('Agrega al menos un componente a la tarima.');
+                    return;
+                }
+                const incompleto = componentesTarima.find(c => !c.componente || c.piezas <= 0);
+                if (incompleto) {
+                    alert('Cada componente necesita nombre y una cantidad de piezas mayor a 0.');
+                    return;
+                }
+            }
+
+            const piezas = esEntrada
+                ? String(componentesTarima.reduce((acc, c) => acc + c.piezas, 0))
+                : document.getElementById('inputPiezas').value;
             const fechaProceso = document.getElementById('inputFechaProceso').value;
             const ambosLados = document.getElementById('ambosLadosCheck')?.checked;
             const estadoLlenado = document.getElementById('selectCapacidadLado') ? document.getElementById('selectCapacidadLado').value : 'ESPACIO';
@@ -2317,8 +2353,10 @@ document.addEventListener('click', (e) => {
                 personal: usuarioActual.nombre ? `${usuarioActual.nombre} (${usuarioActual.rol})` : 'OPERADOR GENERAL',
                 turno: usuarioActual.turno,
                 tipo_movimiento: tipoMovimientoSeleccionado,
-                proyecto: proyecto,
+                proyecto: esEntrada ? proyBase : proyecto,
+                proyecto_base: proyBase,
                 piezas: piezas,
+                ...(esEntrada ? { componentes: componentesTarima } : {}),
                 fecha_proceso: fechaProceso,
                 procedencia_origen: procedenciaRaw,
                 rack_origen: vieneDeSuelo ? (vieneDePiso ? 'PISO' : 'LOTE 6') : (document.getElementById('rackOrigen')?.value || 'N/A'),
@@ -2333,8 +2371,10 @@ document.addEventListener('click', (e) => {
                     : (esSinRacks ? selectDestinoVal : selectDestinoVal),
                 nivel_destino: tipoMovimientoSeleccionado === 'SALIDA' ? 'N/A' : (esSinRacks ? 'SUELO' : (document.getElementById('nivelDestino')?.value || '1')),
                 lado: tipoMovimientoSeleccionado === 'SALIDA' ? 'N/A' : (esSinRacks ? notaEspecial : ladoFinal),
-                apilado: tipoMovimientoSeleccionado === 'SALIDA' ? '1' : (document.getElementById('apiladoDestino')?.value || '1')
+                apilado: tipoMovimientoSeleccionado === 'SALIDA' ? '1' : (document.getElementById('apiladoDestino')?.value || '1'),
+                confirmar_rack_ocupado: confirmarRackOcupadoPendiente
             };
+            confirmarRackOcupadoPendiente = false;
 
             const mensaje = document.getElementById('mensajeEstado');
             mensaje.style.color = 'var(--kpa-blue)';
@@ -2356,11 +2396,14 @@ document.addEventListener('click', (e) => {
                             mensaje.textContent = 'Operación cancelada por el operador.';
                             return;
                         }
-                        payload.confirmar_rack_ocupado = true;
+                        confirmarRackOcupadoPendiente = true;
                         return registrarMovimiento(e);
                     }
 
-                    if (!response.ok) throw new Error("Error en el servidor al guardar");
+                    if (!response.ok) {
+                        const errData = await response.json().catch(() => ({}));
+                        throw new Error(errData.error || "Error en el servidor al guardar");
+                    }
 
                     mensaje.style.color = 'var(--kpa-green)';
                     mensaje.textContent = '¡Movimiento guardado con éxito!';
@@ -2383,6 +2426,7 @@ document.addEventListener('click', (e) => {
                     if (inputOtro) { inputOtro.value = ''; inputOtro.style.display = 'none'; }
                     const vistaPrevia = document.getElementById('vistaPreviaMaterial');
                     if (vistaPrevia) vistaPrevia.style.display = 'none';
+                    reiniciarComponentesTarima();
                     const inputNota = document.getElementById('inputNotaLote6');
                     if (inputNota) inputNota.value = '';
                     document.getElementById('inputFechaProceso').value = new Date().toISOString().split('T')[0];
@@ -2391,7 +2435,7 @@ document.addEventListener('click', (e) => {
                             } catch (err) {
                                 console.error("Error al guardar:", err);
                                 mensaje.style.color = 'var(--danger)';
-                                mensaje.textContent = 'Error al guardar el movimiento. Revisa la consola.';
+                                mensaje.textContent = `Error al guardar el movimiento: ${err.message}`;
                             }
                         }   
     
@@ -2441,7 +2485,7 @@ document.addEventListener('click', (e) => {
                 const esPuroLote6 = (orig.includes('LOTE 6') || dest.includes('LOTE 6')) && !tieneQueVerConWIP;
                 if (esPuroLote6) return false;
 
-                const proy = (item.tipo_proyecto || item.proyecto || '').toUpperCase();
+                const proy = (item.tipo_proyecto || item.proyecto || '').toUpperCase() + ' ' + textoComponentes(item).toUpperCase();
                 const op = (item.nombre_operador || item.personal || '').toUpperCase();
                 const tipo = (item.tipo_movimiento || '').toUpperCase();
                 const ubi = (item.ubicacion_destino || item.ubicacion_origen || '').toUpperCase();
@@ -2514,7 +2558,7 @@ document.addEventListener('click', (e) => {
                 tbody.innerHTML += `
                     <tr>
                         <td>#${item.id || item.id_movimiento || 'KPA'}</td>
-                        <td><strong>${(item.tipo_proyecto || item.proyecto || 'EXP').toUpperCase()}</strong></td>
+                        <td><strong>${(item.tipo_proyecto || item.proyecto || 'EXP').toUpperCase()}</strong>${textoComponentes(item) ? `<br><small style="color: var(--kpa-cyan); font-weight: bold;">${textoComponentes(item)}</small>` : ''}</td>
                         <td><span style="color: ${esSalida ? 'var(--danger)' : 'var(--kpa-green)'}; font-weight: bold;">${item.tipo_movimiento}</span></td>
                         <td><strong style="color: var(--warning);">${piezasReal}</strong></td>
                         <td>${operadorReal}</td>
@@ -2910,8 +2954,9 @@ document.addEventListener('click', (e) => {
         
         function sugerirUbicacionIA() {
             const proyectoInput = (document.getElementById('proyectoInput').value || '').trim().toUpperCase();
-            const piezasInput = parseInt(document.getElementById('inputPiezas').value, 10) || 0;
-            const compSel = (document.getElementById('selectComponente')?.value || '').toUpperCase();
+            const piezasInput = tipoMovimientoSeleccionado === 'ENTRADA'
+                ? obtenerComponentesTarima().reduce((acc, c) => acc + c.piezas, 0)
+                : (parseInt(document.getElementById('inputPiezas').value, 10) || 0);
             const cajaSugerencia = document.getElementById('cajaSugerenciaIA');
             const tituloSugerencia = document.getElementById('aiTituloSugerencia');
             const explicacion = document.getElementById('aiExplicacion');
@@ -3241,6 +3286,113 @@ document.addEventListener('click', (e) => {
                     </tr>
                 `;
             });
+        }
+
+        // ===== PASO 6: VARIOS COMPONENTES POR TARIMA (solo ENTRADA) =====
+        function configurarModoComponentes(esEntrada) {
+            const simpleComp = document.getElementById('grupoComponenteSimple');
+            const simplePzas = document.getElementById('grupoPiezasSimple');
+            const bloque = document.getElementById('bloqueComponentesTarima');
+            const sel = document.getElementById('selectComponente');
+            const pzas = document.getElementById('inputPiezas');
+            if (!bloque) return;
+
+            simpleComp.style.display = esEntrada ? 'none' : 'block';
+            simplePzas.style.display = esEntrada ? 'none' : 'block';
+            bloque.style.display = esEntrada ? 'block' : 'none';
+            if (sel) sel.required = !esEntrada;
+            if (pzas) pzas.required = !esEntrada;
+
+            const lista = document.getElementById('listaComponentesTarima');
+            lista.querySelectorAll('select, input').forEach(el => {
+                el.required = esEntrada && !el.classList.contains('comp-otro');
+            });
+            if (esEntrada && lista.children.length === 0) agregarFilaComponente();
+        }
+
+        function agregarFilaComponente() {
+            const lista = document.getElementById('listaComponentesTarima');
+            const base = document.getElementById('selectComponente');
+            if (!lista || !base) return;
+
+            const fila = document.createElement('div');
+            fila.className = 'fila-componente';
+            fila.style.cssText = 'display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px;';
+
+            const sel = document.createElement('select');
+            sel.className = 'comp-select';
+            sel.innerHTML = base.innerHTML;
+            sel.required = true;
+            sel.style.cssText = 'flex: 2 1 160px; margin: 0;';
+
+            const otro = document.createElement('input');
+            otro.type = 'text';
+            otro.className = 'comp-otro';
+            otro.placeholder = 'NOMBRE DEL COMPONENTE...';
+            otro.style.cssText = 'display: none; flex: 2 1 160px; margin: 0;';
+            otro.addEventListener('input', () => { otro.value = otro.value.toUpperCase(); });
+            otro.addEventListener('keydown', evitarEnterEnvio);
+
+            const pzas = document.createElement('input');
+            pzas.type = 'number';
+            pzas.className = 'comp-piezas';
+            pzas.inputMode = 'numeric';
+            pzas.min = '1';
+            pzas.placeholder = 'PZAS';
+            pzas.required = true;
+            pzas.style.cssText = 'flex: 1 1 80px; margin: 0;';
+            pzas.addEventListener('input', actualizarTotalTarima);
+            pzas.addEventListener('keydown', evitarEnterEnvio);
+
+            const quitar = document.createElement('button');
+            quitar.type = 'button';
+            quitar.textContent = '✕';
+            quitar.title = 'Quitar componente';
+            quitar.style.cssText = 'flex: 0 0 auto; background: transparent; color: var(--danger); border: 1px solid var(--danger); border-radius: 8px; padding: 8px 12px; cursor: pointer; font-weight: 800;';
+            quitar.addEventListener('click', () => {
+                if (lista.children.length > 1) fila.remove();
+                else { sel.value = ''; pzas.value = ''; otro.value = ''; otro.style.display = 'none'; otro.required = false; }
+                actualizarTotalTarima();
+            });
+
+            sel.addEventListener('change', () => {
+                const esOtro = sel.value === 'OTRO';
+                otro.style.display = esOtro ? 'block' : 'none';
+                otro.required = esOtro;
+                if (!esOtro) otro.value = '';
+            });
+
+            fila.append(sel, otro, pzas, quitar);
+            lista.appendChild(fila);
+            actualizarTotalTarima();
+        }
+
+        // Regresa [{componente, piezas}] con los renglones capturados (ignora renglones vacíos)
+        function obtenerComponentesTarima() {
+            return Array.from(document.querySelectorAll('#listaComponentesTarima .fila-componente')).map(fila => {
+                const sel = fila.querySelector('.comp-select').value;
+                const otro = fila.querySelector('.comp-otro').value.trim().toUpperCase();
+                return {
+                    componente: sel === 'OTRO' ? otro : sel,
+                    piezas: parseInt(fila.querySelector('.comp-piezas').value, 10) || 0
+                };
+            }).filter(c => c.componente || c.piezas);
+        }
+
+        function actualizarTotalTarima() {
+            const caja = document.getElementById('totalComponentesTarima');
+            if (!caja) return;
+            const comps = obtenerComponentesTarima();
+            const total = comps.reduce((acc, c) => acc + c.piezas, 0);
+            caja.textContent = comps.length ? `Total de la tarima: ${total} pzas en ${comps.length} componente(s)` : '';
+        }
+
+        function reiniciarComponentesTarima() {
+            const lista = document.getElementById('listaComponentesTarima');
+            if (!lista) return;
+            lista.innerHTML = '';
+            if (tipoMovimientoSeleccionado === 'ENTRADA') agregarFilaComponente();
+            actualizarTotalTarima();
         }
 
         function actualizarVistaPreviaComponente() {
