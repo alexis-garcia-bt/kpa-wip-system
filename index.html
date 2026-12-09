@@ -3021,16 +3021,23 @@ document.addEventListener('click', (e) => {
             const compOtro = (document.getElementById('inputComponenteOtro')?.value || '').trim().toUpperCase();
             const salidaTarimaCompleta = tipoMovimientoSeleccionado === 'SALIDA' && compSel === '__TARIMA_COMPLETA__';
             const componenteElegido = salidaTarimaCompleta ? '' : (compSel === 'OTRO' ? compOtro : compSel);
-            const proyecto = componenteElegido ? `${proyBase}-${componenteElegido}` : proyBase;
 
-            // Tarima elegida en el selector de SALIDA (si la hay)
+            // Ubicación elegida en el selector de SALIDA: es obligatoria, la SALIDA descuenta
+            // exactamente de esa coordenada (y de ese componente)
             const idxTarimaSalida = document.getElementById('selectTarimaSalida')?.value;
             const tarimaSalidaSel = (tipoMovimientoSeleccionado === 'SALIDA' && idxTarimaSalida !== '' && idxTarimaSalida != null)
                 ? tarimasDisponiblesSalida[parseInt(idxTarimaSalida, 10)] : null;
-            if (salidaTarimaCompleta && !tarimaSalidaSel) {
-                alert('Selecciona qué tarima completa vas a retirar.');
+            if (tipoMovimientoSeleccionado === 'SALIDA' && !tarimaSalidaSel) {
+                alert(salidaTarimaCompleta
+                    ? 'Selecciona qué tarima completa vas a retirar.'
+                    : 'Selecciona de qué ubicación (Rack, Nivel, Lado o Lote 6 / Piso) vas a retirar el material.');
                 return;
             }
+            const origenSalida = tarimaSalidaSel ? origenSalidaDesdeTarima(tarimaSalidaSel) : null;
+            // SALIDA parcial: el proyecto-componente es el de la ubicación elegida
+            const proyecto = (tarimaSalidaSel && !salidaTarimaCompleta)
+                ? String(tarimaSalidaSel.proyecto || '').toUpperCase().trim()
+                : (componenteElegido ? `${proyBase}-${componenteElegido}` : proyBase);
 
             // ENTRADA: la tarima puede traer varios componentes
             const esEntrada = tipoMovimientoSeleccionado === 'ENTRADA';
@@ -3082,7 +3089,7 @@ document.addEventListener('click', (e) => {
             const notaEspecial = document.getElementById('inputNotaLote6')?.value.trim() || (esPiso ? 'PISO SUELO' : 'LOTE 6');
             
             // --- 3. DETECCIÓN DE PROCEDENCIA / ORIGEN ---
-            const procedenciaRaw = document.getElementById('origenProcedencia')?.value || 'PRODUCCION';
+            const procedenciaRaw = origenSalida ? origenSalida.procedencia : (document.getElementById('origenProcedencia')?.value || 'PRODUCCION');
             const vieneDeLote6 = procedenciaRaw.includes('LOTE 6');
             const vieneDePiso = procedenciaRaw.includes('PISO');
             const vieneDeSuelo = vieneDeLote6 || vieneDePiso;
@@ -3090,35 +3097,23 @@ document.addEventListener('click', (e) => {
             // --- 4. CANDADO DE SEGURIDAD EN SALIDAS ---
             if (tipoMovimientoSeleccionado === 'SALIDA') {
                 const cantSalida = parseInt(piezas, 10);
-                const proyBuscado = proyecto.trim().toUpperCase();
-                let rackOrigenSel = '';
+                // Se valida contra la ubicación elegida (y ese componente), no contra "la primera que encuentre"
+                const loteEncontrado = tarimaSalidaSel;
+                const ubicTxt = loteEncontrado.ubicacion_exacta ? loteEncontrado.ubicacion_exacta.texto : '';
 
-                if (vieneDePiso) rackOrigenSel = 'PISO';
-                else if (vieneDeLote6) rackOrigenSel = 'LOTE 6';
-                else rackOrigenSel = (document.getElementById('rackOrigen')?.value || '').toUpperCase().replace('R', '').trim();
-
-                // Si eligió la tarima en el selector, se valida contra ESA tarima (y ese componente)
-                const loteEncontrado = tarimaSalidaSel || listaInventarioGlobal.find(item => {
-                    const coincideProy = (item.proyecto || '').toUpperCase().trim() === proyBuscado;
-                    const rackItem = (item.rack || '').toUpperCase().replace('RACK', '').replace('R', '').trim();
-                    const origenLimpio = String(rackOrigenSel).toUpperCase().replace('RACK', '').replace('R', '').trim();
-                    return coincideProy && (!origenLimpio || rackItem === origenLimpio);
-                });
-
-                if (!loteEncontrado) {
-                    alert(`STOCK NO ENCONTRADO:\n\nNo hay registro de inventario activo para "${proyBuscado}" en el origen "${rackOrigenSel}".\n\nVerifica que el proyecto esté escrito exactamente igual.`);
+                if (!(cantSalida > 0)) {
+                    alert('Escribe una cantidad de piezas mayor a 0.');
                     return;
                 }
-
                 if (cantSalida > loteEncontrado.piezas) {
-                    alert(` STOCK INSUFICIENTE:\n\nSolo hay ${loteEncontrado.piezas} piezas disponibles.\nNo es posible retirar ${cantSalida} piezas.`);
+                    alert(` STOCK INSUFICIENTE:\n\nEn ${ubicTxt} solo hay ${loteEncontrado.piezas} piezas de ${proyecto}.\nNo es posible retirar ${cantSalida} piezas.`);
                     return;
                 }
 
                 const destinoSalidaTexto = document.getElementById('destinoSalidaSelect')?.value || 'BASURA / SCRAP';
                 const confirmar = confirm(salidaTarimaCompleta
                     ? ` CONFIRMACIÓN DE SALIDA (TARIMA COMPLETA):\n\n¿Retirar toda la tarima de "${proyBase}" (${piezas} piezas${componentesSalida ? `: ${tarimaSalidaSel.componentes.map(c => `${c.nombre} ${c.piezas}`).join(', ')}` : ''}) con destino a: ${destinoSalidaTexto}?`
-                    : ` CONFIRMACIÓN DE SALIDA:\n\n¿Estás seguro de retirar ${piezas} piezas de "${proyecto}" con destino a: ${destinoSalidaTexto}?`);
+                    : ` CONFIRMACIÓN DE SALIDA:\n\n¿Estás seguro de retirar ${piezas} piezas de "${proyecto}" de ${ubicTxt} con destino a: ${destinoSalidaTexto}?`);
                 if (!confirmar) return;
             }
 
@@ -3135,10 +3130,11 @@ document.addEventListener('click', (e) => {
                 ...(esEntrada ? { componentes: componentesTarima } : {}),
                 fecha_proceso: fechaProceso,
                 procedencia_origen: procedenciaRaw,
-                rack_origen: vieneDeSuelo ? (vieneDePiso ? 'PISO' : 'LOTE 6') : (document.getElementById('rackOrigen')?.value || 'N/A'),
-                nivel_origen: vieneDeSuelo ? 'SUELO' : (document.getElementById('nivelOrigen')?.value || 'N/A'),
-                lado_origen: vieneDeSuelo ? 'SUELO' : (document.getElementById('ladoOrigen')?.value || 'N/A'),
-                apilado_origen: vieneDeSuelo ? '1' : (document.getElementById('apiladoOrigen')?.value || 'N/A'),
+                // SALIDA: coordenada exacta de la ubicación elegida en el selector
+                rack_origen: origenSalida ? origenSalida.rack : vieneDeSuelo ? (vieneDePiso ? 'PISO' : 'LOTE 6') : (document.getElementById('rackOrigen')?.value || 'N/A'),
+                nivel_origen: origenSalida ? origenSalida.nivel : vieneDeSuelo ? 'SUELO' : (document.getElementById('nivelOrigen')?.value || 'N/A'),
+                lado_origen: origenSalida ? origenSalida.lado : vieneDeSuelo ? 'SUELO' : (document.getElementById('ladoOrigen')?.value || 'N/A'),
+                apilado_origen: origenSalida ? origenSalida.apilado : vieneDeSuelo ? '1' : (document.getElementById('apiladoOrigen')?.value || 'N/A'),
                 rack_destino: tipoMovimientoSeleccionado === 'SALIDA' 
                     ? (document.getElementById('destinoSalidaSelect')?.value || 'BASURA / SCRAP') 
                     : (esSinRacks ? selectDestinoVal : selectDestinoVal),
@@ -3173,6 +3169,14 @@ document.addEventListener('click', (e) => {
                             mensaje.style.color = 'var(--warning)';
                             mensaje.textContent = `La posición ${errData.posicion} ya está ocupada, elige otra.`;
                             if (apiladoSel) apiladoSel.focus();
+                            return;
+                        }
+                        if (errData.error === 'STOCK_EN_UBICACION') {
+                            alert(`STOCK INSUFICIENTE EN LA UBICACIÓN:\n\n${errData.detalle}`);
+                            mensaje.style.color = 'var(--danger)';
+                            mensaje.textContent = errData.detalle;
+                            await cargarInventarioCompleto();
+                            actualizarTarimasDisponiblesSalida();
                             return;
                         }
                         const ok = confirm(`${errData.detalle}\n\n¿Deseas agregar OTRA tarima en ese mismo slot de todos modos?`);
@@ -4536,133 +4540,152 @@ document.addEventListener('click', (e) => {
 
 
 
-                            let tarimasDisponiblesSalida = [];
+        let tarimasDisponiblesSalida = [];
 
-                    function actualizarTarimasDisponiblesSalida() {
-    if (tipoMovimientoSeleccionado !== 'SALIDA') return;
+        // Ubicación física exacta de un renglón del inventario, a partir de clave_ubicacion
+        // ("RACK 3__NIVEL 2__IZQUIERDO__POS 1" / "RACK LOTE 6__NIVEL SUELO__SUELO__POS 1").
+        // Regresa las partes tal cual las guarda el servidor (para que la SALIDA apunte a esa misma
+        // coordenada), un texto legible y una llave de orden (Rack 1-19 -> Nivel -> Lado -> Pos; luego Lote 6 y Piso).
+        function ubicacionExactaInventario(item) {
+            const tituloLado = l => l.startsWith('IZQ') ? 'Izquierdo' : l.startsWith('DER') ? 'Derecho' : l.startsWith('AMB') ? 'Ambos (manga)' : l;
+            const num = v => { const n = parseInt(v, 10); return isNaN(n) ? 9999 : n; };
+            const ladoOrden = l => l.startsWith('IZQ') ? 0 : l.startsWith('DER') ? 1 : l.startsWith('AMB') ? 2 : 3;
 
-    const select = document.getElementById('selectTarimaSalida');
-    const aviso = document.getElementById('avisoTarimaSalida');
-    
-    // 1. Arma el nombre oficial completo (Ej: EXP00276-REJILLA F)
-    const proyBase = (document.getElementById('proyectoInput')?.value || '').trim().toUpperCase();
-    const compSel = (document.getElementById('selectComponente')?.value || '').trim().toUpperCase();
-    const compOtro = (document.getElementById('inputComponenteOtro')?.value || '').trim().toUpperCase();
-    const tarimaCompleta = compSel === '__TARIMA_COMPLETA__';
-    const componenteElegido = tarimaCompleta ? '' : (compSel === 'OTRO' ? compOtro : compSel);
-    const proyBuscado = componenteElegido ? `${proyBase}-${componenteElegido}` : proyBase;
+            const ubiTxt = String(item.ubicacion_destino || '').toUpperCase();
+            let rack = '', nivel = '', lado = '', pos = '';
+            if (item.clave_ubicacion) {
+                const [rK = '', nK = '', lK = '', pK = ''] = String(item.clave_ubicacion).toUpperCase().split('__');
+                rack = rK.replace(/^RACK\s*/, '').trim();
+                nivel = nK.replace(/^NIVEL\s*/, '').trim();
+                lado = lK.trim();
+                pos = pK.replace(/^POS\s*/, '').trim();
+            } else {
+                // Respaldo: arma la coordenada desde el texto "RACK 3, Nivel: 2, Lado: IZQUIERDO, Pos: 1"
+                rack = (String(item.rack || '').toUpperCase().match(/LOTE\s*6|PISO/) || [])[0]
+                    || (ubiTxt.match(/RACK\s*([0-9A-Z]+)/) || [])[1] || String(item.rack || '').toUpperCase().replace(/^RACK\s*/, '');
+                nivel = (ubiTxt.match(/NIVEL:?\s*([0-9A-Z]+)/) || [])[1] || '';
+                lado = (ubiTxt.match(/LADO:?\s*([0-9A-Z]+)/) || [])[1] || '';
+                pos = (ubiTxt.match(/POS:?\s*([0-9A-Z]+)/) || [])[1] || '';
+            }
+            rack = rack.replace(/\s+/g, ' ');
 
-    if (!select) return;
-
-    if (!proyBase) {
-        select.innerHTML = '<option value="">-- ESCRIBE PRIMERO EL NÚMERO DE PROYECTO ARRIBA --</option>';
-        aviso.innerHTML = '';
-        return;
-    }
-
-    // 2. Filtra con coincidencia EXACTA (para que no mezcle Rejilla F con Rejilla A ni otros proyectos).
-    //    Tarima completa: usa las tarimas agrupadas (todos los componentes de una misma posición).
-    tarimasDisponiblesSalida = tarimaCompleta
-        ? agruparInventarioPorTarima(listaInventarioGlobal).filter(t => (t.piezas || 0) > 0 &&
-              (String(t.proyecto_base || '').toUpperCase() === proyBase || String(t.proyecto || '').toUpperCase() === proyBase))
-        : (listaInventarioGlobal || []).filter(item => {
-        const pItem = (item.proyecto || '').toUpperCase().trim();
-        const pzas = parseInt(item.piezas !== undefined ? item.piezas : item.cantidad, 10) || 0;
-        
-        if (pzas <= 0) return false;
-
-        // Si ya seleccionó el componente, busca únicamente ese material exacto
-        if (componenteElegido) {
-            return pItem === proyBuscado;
+            if (rack === 'LOTE 6' || rack === 'PISO') {
+                // Referencia de piso capturada en la ENTRADA ("LOTE 6 - Ref: PASILLO 2")
+                const refRaw = (String(item.ubicacion_destino || '').match(/Ref:\s*(.+)$/i) || [])[1] || '';
+                const ref = refRaw.trim();
+                const refUtil = ref && !['LOTE 6', 'PISO SUELO', 'ESTIBA EN SUELO'].includes(ref.toUpperCase());
+                const nombre = rack === 'LOTE 6' ? 'Lote 6' : 'Piso Temporal';
+                return {
+                    tipo: rack, rack, nivel: 'SUELO', lado: 'SUELO', pos: '1',
+                    texto: refUtil ? `${nombre} (Ref: ${ref})` : nombre,
+                    orden: [rack === 'LOTE 6' ? 1 : 2, 0, 0, 0, 0]
+                };
+            }
+            return {
+                tipo: 'RACK', rack, nivel, lado, pos,
+                texto: `Rack ${rack}, Nivel ${nivel || '?'}, Lado ${tituloLado(lado) || '?'}${pos ? `, Pos ${pos}` : ''}`,
+                orden: [0, num(rack), num(nivel), ladoOrden(lado), num(pos)]
+            };
         }
-        // Si aún no elige componente, busca solo los que pertenezcan a ese folio exacto
-        return pItem === proyBase || pItem.startsWith(`${proyBase}-`);
-    });
 
-    if (tarimasDisponiblesSalida.length === 0) {
-        select.innerHTML = `<option value=""> NO HAY STOCK DE ${proyBuscado} EN INVENTARIO</option>`;
-        aviso.innerHTML = `<span style="color: var(--danger);">No existen piezas activas de "${proyBuscado}" en ningún rack ni en piso.</span>`;
-        return;
-    }
+        function actualizarTarimasDisponiblesSalida() {
+            if (tipoMovimientoSeleccionado !== 'SALIDA') return;
 
-    // 3. Ordenar por fecha más antigua (FIFO)
-    tarimasDisponiblesSalida.sort((a, b) => {
-        const fA = new Date(a.fecha_proceso || a.fecha_hora || '9999-12-31').getTime();
-        const fB = new Date(b.fecha_proceso || b.fecha_hora || '9999-12-31').getTime();
-        return fA - fB;
-    });
+            const select = document.getElementById('selectTarimaSalida');
+            const aviso = document.getElementById('avisoTarimaSalida');
+            if (!select) return;
 
-    select.innerHTML = '<option value="">-- SELECCIONA QUÉ TARIMA RETIRAR --</option>';
+            // 1. Nombre oficial completo (Ej: EXP00276-REJILLA F)
+            const proyBase = (document.getElementById('proyectoInput')?.value || '').trim().toUpperCase();
+            const compSel = (document.getElementById('selectComponente')?.value || '').trim().toUpperCase();
+            const compOtro = (document.getElementById('inputComponenteOtro')?.value || '').trim().toUpperCase();
+            const tarimaCompleta = compSel === '__TARIMA_COMPLETA__';
+            const componenteElegido = tarimaCompleta ? '' : (compSel === 'OTRO' ? compOtro : compSel);
+            const proyBuscado = componenteElegido ? `${proyBase}-${componenteElegido}` : proyBase;
 
-    tarimasDisponiblesSalida.forEach((t, index) => {
-        const ubi = (t.ubicacion_destino || t.rack || 'UBICACIÓN').replace(/RACK\s*R/gi, 'RACK ');
-        const detalleComp = tarimaCompleta && t.componentes && t.componentes.length
-            ? ` (${t.componentes.map(c => `${c.nombre}: ${c.piezas}`).join(', ')})`
-            : '';
-        const pzas = `${t.piezas || 0}`;
-        const fProc = t.fecha_proceso ? String(t.fecha_proceso).split('T')[0] : 'S/F';
+            tarimasDisponiblesSalida = [];
+            if (!proyBase) {
+                select.innerHTML = '<option value="">-- ESCRIBE PRIMERO EL NÚMERO DE PROYECTO ARRIBA --</option>';
+                if (aviso) aviso.innerHTML = '';
+                return;
+            }
 
-        if (index === 0) {
-            select.innerHTML += `<option value="${index}"> [RECOMENDADA - MÁS ANTIGUA] ${ubi} | ${pzas} pzas${detalleComp} | F. Proceso: ${fProc}</option>`;
-        } else {
-            select.innerHTML += `<option value="${index}"> ${ubi} | ${pzas} pzas${detalleComp} | F. Proceso: ${fProc}</option>`;
+            // 2. Coincidencia EXACTA (no mezcla Rejilla F con Rejilla A ni otros proyectos).
+            //    Tarima completa: tarimas agrupadas (todos los componentes de una misma posición).
+            const candidatas = tarimaCompleta
+                ? agruparInventarioPorTarima(listaInventarioGlobal).filter(t => (t.piezas || 0) > 0 &&
+                      (String(t.proyecto_base || '').toUpperCase() === proyBase || String(t.proyecto || '').toUpperCase() === proyBase))
+                : (listaInventarioGlobal || []).filter(item => {
+                      const pItem = String(item.proyecto || '').toUpperCase().trim();
+                      const pzas = parseInt(item.piezas !== undefined ? item.piezas : item.cantidad, 10) || 0;
+                      if (pzas <= 0) return false;
+                      if (componenteElegido) return pItem === proyBuscado;
+                      return pItem === proyBase || pItem.startsWith(`${proyBase}-`);
+                  });
+
+            if (candidatas.length === 0) {
+                select.innerHTML = `<option value="">NO HAY STOCK DE ${escaparHtmlEtiqueta(proyBuscado)} EN INVENTARIO</option>`;
+                if (aviso) aviso.innerHTML = `<span style="color: var(--danger);">No existen piezas activas de "${escaparHtmlEtiqueta(proyBuscado)}" en ningún rack ni en piso.</span>`;
+                return;
+            }
+
+            // 3. Ubicación exacta + texto de la opción: "[Cantidad] pzas de COMPONENTE - Rack X, Nivel Y, Lado Z, Pos P"
+            tarimasDisponiblesSalida = candidatas.map(t => {
+                const ubic = ubicacionExactaInventario(t);
+                const pzas = parseInt(t.piezas, 10) || 0;
+                const pItem = String(t.proyecto || '').toUpperCase().trim();
+                const componente = !tarimaCompleta && pItem.startsWith(`${proyBase}-`) ? pItem.slice(proyBase.length + 1) : '';
+                let cantidad = `${pzas} pzas`;
+                if (componente) cantidad += ` de ${componente}`;
+                if (tarimaCompleta && t.componentes && t.componentes.length) {
+                    cantidad += ` (${t.componentes.map(c => `${c.nombre}: ${c.piezas}`).join(', ')})`;
+                }
+                return { ...t, piezas: pzas, ubicacion_exacta: ubic, componente_salida: componente, etiqueta_salida: `${cantidad} - ${ubic.texto}` };
+            });
+
+            // 4. Orden estricto por ubicación: Rack 1..19 -> Nivel -> Lado -> Pos (después Lote 6 y Piso), luego componente
+            tarimasDisponiblesSalida.sort((a, b) => {
+                const oa = a.ubicacion_exacta.orden, ob = b.ubicacion_exacta.orden;
+                for (let i = 0; i < oa.length; i++) if (oa[i] !== ob[i]) return oa[i] - ob[i];
+                return a.ubicacion_exacta.texto.localeCompare(b.ubicacion_exacta.texto, 'es') ||
+                       a.componente_salida.localeCompare(b.componente_salida, 'es');
+            });
+
+            select.innerHTML = '<option value="">-- SELECCIONA DE QUÉ UBICACIÓN RETIRAS --</option>' +
+                tarimasDisponiblesSalida.map((t, i) => `<option value="${i}">${escaparHtmlEtiqueta(t.etiqueta_salida)}</option>`).join('');
+
+            if (aviso) aviso.innerHTML = `<span style="color: var(--kpa-green);">${tarimasDisponiblesSalida.length} ubicación(es) con existencia de "${escaparHtmlEtiqueta(proyBuscado)}".</span>`;
         }
-    });
 
-    aviso.innerHTML = `<span style="color: var(--kpa-green);">Se encontraron ${tarimasDisponiblesSalida.length} tarima(s) con existencia de "${proyBuscado}".</span>`;
-}
+        // Coordenada de origen EXACTA de la ubicación elegida, en el formato que espera POST /api/movimientos.
+        // La SALIDA usa estos valores directamente (no los campos de origen del formulario).
+        function origenSalidaDesdeTarima(tarima) {
+            const u = tarima.ubicacion_exacta || ubicacionExactaInventario(tarima);
+            if (u.tipo === 'LOTE 6' || u.tipo === 'PISO') {
+                return { procedencia: u.tipo, rack: u.tipo, nivel: 'SUELO', lado: 'SUELO', apilado: '1' };
+            }
+            return { procedencia: 'OTRO RACK WIP', rack: u.rack, nivel: u.nivel || '1', lado: u.lado || 'IZQUIERDO', apilado: u.pos || '1' };
+        }
 
-                    function seleccionarTarimaSalida(indexStr) {
-                        if (indexStr === '') return;
-                        const index = parseInt(indexStr, 10);
-                        const tarima = tarimasDisponiblesSalida[index];
-                        if (!tarima) return;
+        function seleccionarTarimaSalida(indexStr) {
+            const aviso = document.getElementById('avisoTarimaSalida');
+            if (indexStr === '') { if (aviso) aviso.innerHTML = ''; return; }
+            const tarima = tarimasDisponiblesSalida[parseInt(indexStr, 10)];
+            if (!tarima) return;
 
-                        // Rellena los datos de origen de forma automática y oculta
-                        const selectProcedencia = document.getElementById('origenProcedencia');
-                        const inputRackOrigen = document.getElementById('rackOrigen');
-                        const inputNivelOrigen = document.getElementById('nivelOrigen');
-                        const inputLadoOrigen = document.getElementById('ladoOrigen');
+            // Refleja la coordenada exacta en los campos de origen (ocultos en SALIDA)
+            const o = origenSalidaDesdeTarima(tarima);
+            const fijar = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+            fijar('origenProcedencia', o.procedencia);
+            if (o.procedencia === 'OTRO RACK WIP') {
+                fijar('rackOrigen', o.rack);
+                fijar('nivelOrigen', o.nivel);
+                fijar('ladoOrigen', o.lado.startsWith('DER') ? 'DERECHO' : o.lado.startsWith('AMB') ? 'AMBOS' : 'IZQUIERDO');
+                fijar('apiladoOrigen', o.apilado);
+            }
 
-                        const ubi = (tarima.ubicacion_destino || '').toUpperCase();
-                        const rRaw = (tarima.rack || '').toUpperCase();
-
-                        if (rRaw === 'PISO' || ubi.includes('PISO')) {
-                            if (selectProcedencia) selectProcedencia.value = 'PISO';
-                        } else if (rRaw === 'LOTE 6' || ubi.includes('LOTE 6')) {
-                            if (selectProcedencia) selectProcedencia.value = 'LOTE 6';
-                        } else if (tarima.clave_ubicacion) {
-                            // Coordenada exacta del inventario: "RACK 3__NIVEL 2__IZQUIERDO__POS 1".
-                            // Así la SALIDA descuenta de ESTA tarima (y solo del componente elegido).
-                            if (selectProcedencia) selectProcedencia.value = 'OTRO RACK WIP';
-                            const [rK, nK, lK, pK] = tarima.clave_ubicacion.split('__');
-                            const fijar = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
-                            fijar('rackOrigen', rK.replace(/^RACK\s*/, ''));
-                            fijar('nivelOrigen', nK.replace(/^NIVEL\s*/, ''));
-                            fijar('ladoOrigen', lK.startsWith('DER') ? 'DERECHO' : lK.startsWith('AMB') ? 'AMBOS' : 'IZQUIERDO');
-                            fijar('apiladoOrigen', pK.replace(/^POS\s*/, ''));
-                        } else {
-                            if (selectProcedencia) selectProcedencia.value = 'OTRO RACK WIP';
-                            
-                            // Extrae número de rack si está disponible
-                            const matchR = ubi.match(/RACK\s*([0-9]+)/i);
-                            if (matchR && inputRackOrigen) inputRackOrigen.value = matchR[1];
-
-                            const matchN = ubi.match(/Nivel:?\s*([0-9]+)/i);
-                            if (matchN && inputNivelOrigen) inputNivelOrigen.value = matchN[1];
-
-                            if (inputLadoOrigen) {
-                                inputLadoOrigen.value = ubi.includes('DER') ? 'DERECHO' : 'IZQUIERDO';
-                            }
-                        }
-
-                        const aviso = document.getElementById('avisoTarimaSalida');
-                        if (index === 0) {
-                            aviso.innerHTML = `<span style="color: var(--kpa-cyan);"> Has seleccionado la tarima recomendada . Disponibles: ${tarima.piezas} pzas.</span>`;
-                        } else {
-                            aviso.innerHTML = `<span style="color: var(--warning);"> Seleccionaste una tarima más reciente. Disponibles: ${tarima.piezas} pzas.</span>`;
-                        }
-                    }
+            if (aviso) aviso.innerHTML = `<span style="color: var(--kpa-cyan);">Retirarás de: ${escaparHtmlEtiqueta(tarima.ubicacion_exacta.texto)}${tarima.componente_salida ? ` (${escaparHtmlEtiqueta(tarima.componente_salida)})` : ''}. Disponibles: ${tarima.piezas} pzas.</span>`;
+        }
 
                     // Conectar al buscador de proyecto para que actualice la lista de tarimas al escribir
                     const originalBuscarSugerencias = window.buscarSugerencias;
