@@ -3222,6 +3222,20 @@ document.addEventListener('click', (e) => {
                     mensaje.style.color = 'var(--kpa-green)';
                     mensaje.textContent = '¡Movimiento guardado con éxito!';
 
+                    // Completa el log de la IA (sin esperar: si falla, el movimiento ya quedó guardado)
+                    if (sugerenciaIAPendiente) {
+                        const resGuardado = await response.clone().json().catch(() => ({}));
+                        if (tipoMovimientoSeleccionado === 'SALIDA') {
+                            sugerenciaIAPendiente = null;
+                        } else {
+                            resolverSugerenciaIA({
+                                rack_final: String(payload.rack || ''),
+                                nivel_final: esSinRacks ? null : String(payload.nivel_destino || ''),
+                                lado_final: esSinRacks ? null : (ambosLados ? 'AMBOS' : (document.getElementById('ladoDestino')?.value || 'IZQUIERDO'))
+                            }, resGuardado.id);
+                        }
+                    }
+
                     await cargarInventarioCompleto();
                     if (typeof cargarLote6 === 'function') await cargarLote6();
                     if (typeof cargarPiso === 'function') await cargarPiso();
@@ -3796,7 +3810,60 @@ document.addEventListener('click', (e) => {
         
          // MOTOR DE IA//
         
-        function sugerirUbicacionIA() {
+        // Sugerencia IA pendiente de resolver: se completa cuando se guarda el movimiento
+        let sugerenciaIAPendiente = null;
+        const operadorSugerenciaIA = () => String((usuarioActual && usuarioActual.nombre) || '').trim().toUpperCase();
+
+        // Racks que este operador ya rechazó más de 5 veces. Si el servidor no responde en 2.5 s
+        // o falla, se regresa un conjunto vacío y la IA sugiere como siempre.
+        async function obtenerRacksRechazadosIA() {
+            const operador = operadorSugerenciaIA();
+            if (!operador) return new Set();
+            const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const t = ctrl ? setTimeout(() => ctrl.abort(), 2500) : null;
+            try {
+                const res = await fetch(`${API_URL}/api/sugerencias-ia/racks-rechazados?operador=${encodeURIComponent(operador)}`, ctrl ? { signal: ctrl.signal } : {});
+                if (!res.ok) return new Set();
+                const data = await res.json();
+                return new Set((data.racks || []).map(x => parseInt(x.rack, 10)).filter(n => n >= 1 && n <= 19));
+            } catch (e) {
+                console.warn('IA: no se pudo leer el histórico de rechazos', e);
+                return new Set();
+            } finally {
+                if (t) clearTimeout(t);
+            }
+        }
+
+        // Guarda en BD lo que sugirió la IA. Nunca bloquea ni rompe el formulario.
+        function registrarSugerenciaIA(datos) {
+            const pendiente = { id: null, datos };
+            sugerenciaIAPendiente = pendiente;
+            pendiente.listo = fetch(`${API_URL}/api/sugerencias-ia/log`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Usuario': encodeURIComponent(operadorSugerenciaIA()) },
+                body: JSON.stringify({ ...datos, operador: operadorSugerenciaIA() })
+            })
+                .then(r => r.ok ? r.json() : null)
+                .then(d => { pendiente.id = d && d.id_sugerencia ? d.id_sugerencia : null; return pendiente.id; })
+                .catch(e => { console.warn('IA: no se pudo registrar la sugerencia', e); return null; });
+        }
+
+        // Al guardar el movimiento: ubicación final elegida y si se aceptó la sugerencia.
+        function resolverSugerenciaIA(final, idMovimiento) {
+            const pendiente = sugerenciaIAPendiente;
+            sugerenciaIAPendiente = null;
+            if (!pendiente || !final || !final.rack_final) return;
+            (pendiente.listo || Promise.resolve(pendiente.id)).then(id => {
+                if (!id) return;
+                return fetch(`${API_URL}/api/sugerencias-ia/log/${id}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ...final, id_movimiento: idMovimiento || null })
+                });
+            }).catch(e => console.warn('IA: no se pudo completar la sugerencia', e));
+        }
+
+        async function sugerirUbicacionIA() {
             const proyectoInput = (document.getElementById('proyectoInput').value || '').trim().toUpperCase();
             const piezasInput = tipoMovimientoSeleccionado === 'ENTRADA'
                 ? obtenerComponentesTarima().reduce((acc, c) => acc + c.piezas, 0)
@@ -3899,7 +3966,15 @@ document.addEventListener('click', (e) => {
 
             const esCargaPesada = piezasInput >= 1000; 
 
+            // Histórico: racks que este operador rechazó más de 5 veces no se sugieren
+            const racksRechazados = await obtenerRacksRechazadosIA();
+            let racksOmitidos = [];
+
+            // Primera pasada sin los racks rechazados; si no queda ningún hueco, se usan todos
+            for (const excluir of [racksRechazados, new Set()]) {
+            racksOmitidos = [...excluir].sort((a, b) => a - b);
             for (let r = 1; r <= 19; r++) {
+                if (excluir.has(r)) continue;
                 let puntuacionRack = 0;
                 let razonesRack = [];
 
@@ -3961,6 +4036,8 @@ document.addEventListener('click', (e) => {
                     }
                 }
             }
+            if (mejorRack) break;
+            }
 
             // 4. APLICAR VALORES
             if (mejorRack && mejorNivel && mejorLado) {
@@ -3981,7 +4058,18 @@ document.addEventListener('click', (e) => {
                 
                 // Agregamos la rotación al título para que se vea en la pantalla
                 tituloSugerencia.textContent = `[Rotación ${rotacion}] RACK ${mejorRack} • ${nombreNivelLegible} • LADO ${mejorLado}`;
-                explicacion.innerHTML = razonIA;
+                explicacion.innerHTML = razonIA + (racksOmitidos.length
+                    ? `<br><span style="opacity:.8;font-size:12px;">Omití ${racksOmitidos.length === 1 ? 'el RACK' : 'los RACKS'} ${racksOmitidos.join(', ')} porque los has rechazado más de 5 veces.</span>`
+                    : '');
+
+                registrarSugerenciaIA({
+                    id_proyecto: proyectoInput,
+                    cantidad: piezasInput,
+                    rack_sugerido: String(mejorRack),
+                    nivel_sugerido: String(mejorNivel),
+                    lado_sugerido: mejorLado,
+                    ubicacion_sugerida: `RACK ${mejorRack} | NIVEL ${mejorNivel} | ${mejorLado}`
+                });
 
                 [selectRack, selectNivel, selectLado].forEach(el => {
                     if (el) {
