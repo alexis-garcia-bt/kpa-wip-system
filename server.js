@@ -618,7 +618,9 @@ app.post('/api/movimientos', (req, res) => {
     // No se modifica tarima_componentes (es el detalle histórico de la ENTRADA): el inventario se
     // recalcula con ENTRADAS - SALIDAS, así que cada SALIDA por componente resta solo de ese componente
     // en esa coordenada; un componente en 0 deja de aparecer y, si todos quedan en 0, la tarima también.
-    if (tipoMov === 'SALIDA' && data.componentes !== undefined && data.componentes_salida === undefined) {
+    // SALIDA y REUBICACIÓN sacan piezas de una tarima: comparten validación de origen y componentes
+    const sacaDeTarima = tipoMov === 'SALIDA' || tipoMov === 'REUBICACION';
+    if (sacaDeTarima && data.componentes !== undefined && data.componentes_salida === undefined) {
         const base = String(data.proyecto_base || '').toUpperCase().trim();
         if (!base) return res.status(400).json({ success: false, error: 'La salida de varios componentes necesita proyecto_base.' });
         if (!Array.isArray(data.componentes) || data.componentes.length === 0 || data.componentes.length > 20) {
@@ -638,7 +640,7 @@ app.post('/api/movimientos', (req, res) => {
         }
         data.componentes_salida = Object.values(porProyecto);
     }
-    if (tipoMov === 'SALIDA' && data.componentes_salida !== undefined) {
+    if (sacaDeTarima && data.componentes_salida !== undefined) {
         const raw = data.componentes_salida;
         if (!Array.isArray(raw) || raw.length === 0 || raw.length > 20) {
             return res.status(400).json({ success: false, error: 'La salida de tarima completa debe traer entre 1 y 20 componentes.' });
@@ -692,7 +694,7 @@ app.post('/api/movimientos', (req, res) => {
             : (rackOrigenRaw !== 'N/A' && rackOrigenRaw !== '' && rackOrigenRaw !== 'PISO' && rackOrigenRaw !== 'LOTE 6');
 
         // SALIDA con la clave exacta de la tarima elegida: el origen sale de esa clave
-        const claveTarimaSalida = tipoMov === 'SALIDA' ? normalizarClaveTarima(data.clave_ubicacion) : '';
+        const claveTarimaSalida = sacaDeTarima ? normalizarClaveTarima(data.clave_ubicacion) : '';
         if (claveTarimaSalida) {
             const [rK, nK, lK, pK] = claveTarimaSalida.split('__');
             const r = rK.replace(/^RACK\s*/, '');
@@ -849,8 +851,9 @@ app.post('/api/movimientos', (req, res) => {
         // La SALIDA descuenta EXACTAMENTE de la coordenada de origen (Rack + Nivel + Lado + Pos, o Lote 6 / Piso)
         // y del proyecto-componente indicado. Si en esa coordenada no hay ese material con piezas suficientes,
         // se rechaza en lugar de restar "del primero que encuentre".
+        // También para REUBICACIÓN: no se puede mover lo que no está en el origen (antes creaba piezas de la nada)
         const validarStockSalida = (cb) => {
-            if (tipoMov !== 'SALIDA') return cb();
+            if (!sacaDeTarima) return cb();
             if (!claveTarimaSalida && (rackOrigenRaw === 'N/A' || rackOrigenRaw === '')) {
                 return res.status(400).json({
                     success: false,

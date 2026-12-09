@@ -2915,11 +2915,13 @@ async function cargarPersonalEnLinea() {
     // "Tarima completa" y "Varios componentes" solo existen en SALIDA
     const selComp = document.getElementById('selectComponente');
     document.querySelectorAll('#selectComponente option[data-solo-salida]').forEach(opt => {
-        opt.hidden = opt.disabled = tipo !== 'SALIDA';
-        if (tipo !== 'SALIDA' && selComp && selComp.value === opt.value) selComp.value = '';
+        // También en REUBICACIÓN: se puede mover la tarima completa o varios de sus componentes
+        const visible = tipo === 'SALIDA' || tipo === 'REUBICACION';
+        opt.hidden = opt.disabled = !visible;
+        if (!visible && selComp && selComp.value === opt.value) selComp.value = '';
     });
     aplicarModoTarimaCompleta();
-    if (tipo === 'SALIDA') obtenerCatalogoEtiqueta();
+    if (tipo === 'SALIDA' || tipo === 'REUBICACION') obtenerCatalogoEtiqueta();
 
     if (tipo === 'ENTRADA') {
         bloqueOrigen.style.display = 'block';
@@ -2949,11 +2951,14 @@ async function cargarPersonalEnLinea() {
         bloqueDestino.style.display = 'block';
         destinoRackContainer.style.display = 'block';
         destinoSalidaContainer.style.display = 'none';
+        // El origen se elige del inventario (igual que en SALIDA): así se mueve exactamente esa tarima
         const contTarimas = document.getElementById('contenedorTarimasSalida');
-        if (contTarimas) contTarimas.style.display = 'none';
-        if (labelOrigen) labelOrigen.innerText = "Rack de Origen (De dónde se mueve):";
+        if (contTarimas) contTarimas.style.display = 'block';
+        document.getElementById('contenedorProcedenciaNormal').style.display = 'none';
+        if (labelOrigen) labelOrigen.innerText = "Ubicación de Origen (De dónde se mueve):";
         if (selectProcedencia) { selectProcedencia.value = "OTRO RACK WIP"; selectProcedencia.disabled = true; }
-        if (detallesRackOrigen) detallesRackOrigen.style.display = 'block';
+        if (detallesRackOrigen) detallesRackOrigen.style.display = 'none';
+        if (typeof actualizarTarimasDisponiblesSalida === 'function') actualizarTarimasDisponiblesSalida();
     }
 
     
@@ -3027,20 +3032,23 @@ document.addEventListener('click', (e) => {
             const proyBase = document.getElementById('proyectoInput').value.trim().toUpperCase();
             const compSel = document.getElementById('selectComponente')?.value || '';
             const compOtro = (document.getElementById('inputComponenteOtro')?.value || '').trim().toUpperCase();
-            const salidaTarimaCompleta = tipoMovimientoSeleccionado === 'SALIDA' && compSel === '__TARIMA_COMPLETA__';
-            const salidaVarios = tipoMovimientoSeleccionado === 'SALIDA' && compSel === '__VARIOS_COMPONENTES__';
+            // SALIDA y REUBICACIÓN toman el origen del selector de tarimas del inventario
+            const esReubicacion = tipoMovimientoSeleccionado === 'REUBICACION';
+            const usaSelectorTarima = tipoMovimientoSeleccionado === 'SALIDA' || esReubicacion;
+            const salidaTarimaCompleta = usaSelectorTarima && compSel === '__TARIMA_COMPLETA__';
+            const salidaVarios = usaSelectorTarima && compSel === '__VARIOS_COMPONENTES__';
             const salidaPorTarima = salidaTarimaCompleta || salidaVarios;
             const componenteElegido = salidaPorTarima ? '' : (compSel === 'OTRO' ? compOtro : compSel);
 
             // Ubicación elegida en el selector de SALIDA: es obligatoria, la SALIDA descuenta
             // exactamente de esa coordenada (y de ese componente)
             const idxTarimaSalida = document.getElementById('selectTarimaSalida')?.value;
-            const tarimaSalidaSel = (tipoMovimientoSeleccionado === 'SALIDA' && idxTarimaSalida !== '' && idxTarimaSalida != null)
+            const tarimaSalidaSel = (usaSelectorTarima && idxTarimaSalida !== '' && idxTarimaSalida != null)
                 ? tarimasDisponiblesSalida[parseInt(idxTarimaSalida, 10)] : null;
-            if (tipoMovimientoSeleccionado === 'SALIDA' && !tarimaSalidaSel) {
+            if (usaSelectorTarima && !tarimaSalidaSel) {
                 alert(salidaPorTarima
-                    ? 'Selecciona de qué tarima vas a retirar.'
-                    : 'Selecciona de qué ubicación (Rack, Nivel, Lado o Lote 6 / Piso) vas a retirar el material.');
+                    ? `Selecciona qué tarima vas a ${esReubicacion ? 'mover' : 'retirar'}.`
+                    : `Selecciona de qué ubicación (Rack, Nivel, Lado o Lote 6 / Piso) vas a ${esReubicacion ? 'mover' : 'retirar'} el material.`);
                 return;
             }
             const origenSalida = tarimaSalidaSel ? origenSalidaDesdeTarima(tarimaSalidaSel) : null;
@@ -3115,7 +3123,7 @@ document.addEventListener('click', (e) => {
             const vieneDeSuelo = vieneDeLote6 || vieneDePiso;
 
             // --- 4. CANDADO DE SEGURIDAD EN SALIDAS ---
-            if (tipoMovimientoSeleccionado === 'SALIDA') {
+            if (usaSelectorTarima) {
                 const cantSalida = parseInt(piezas, 10);
                 // Se valida contra la ubicación elegida (y ese componente), no contra "la primera que encuentre"
                 const loteEncontrado = tarimaSalidaSel;
@@ -3130,8 +3138,21 @@ document.addEventListener('click', (e) => {
                     return;
                 }
 
-                const destinoSalidaTexto = document.getElementById('destinoSalidaSelect')?.value || 'BASURA / SCRAP';
-                const confirmar = confirm(salidaVarios
+                if (esReubicacion && !selectDestinoVal) {
+                    alert('Selecciona el rack de destino.');
+                    return;
+                }
+                const destinoSalidaTexto = esReubicacion
+                    ? (esSinRacks ? selectDestinoVal : `Rack ${selectDestinoVal}, Nivel ${document.getElementById('nivelDestino')?.value || '1'}`)
+                    : (document.getElementById('destinoSalidaSelect')?.value || 'BASURA / SCRAP');
+                const confirmar = esReubicacion
+                    ? confirm(` CONFIRMACIÓN DE REUBICACIÓN:\n\n¿Mover de ${ubicTxt}:\n${
+                        salidaVarios ? componentesVarios.map(c => `- ${c.piezas} pzas de ${c.componente}`).join('\n')
+                        : salidaTarimaCompleta ? (tarimaSalidaSel.componentes && tarimaSalidaSel.componentes.length
+                            ? tarimaSalidaSel.componentes.map(c => `- ${c.piezas} pzas de ${c.nombre}`).join('\n')
+                            : `- ${piezas} pzas de ${tarimaSalidaSel.proyecto || proyBase}`)
+                        : `- ${piezas} pzas de ${proyecto}`}\n\nA: ${destinoSalidaTexto}?`)
+                    : confirm(salidaVarios
                     ? ` CONFIRMACIÓN DE SALIDA (VARIOS COMPONENTES):\n\n¿Retirar de ${ubicTxt} (${proyBase}):\n${componentesVarios.map(c => `- ${c.piezas} pzas de ${c.componente}`).join('\n')}\n\nTotal: ${piezas} piezas con destino a: ${destinoSalidaTexto}?`
                     : salidaTarimaCompleta
                     ? ` CONFIRMACIÓN DE SALIDA (TARIMA COMPLETA):\n\n¿Retirar toda la tarima de "${proyBase}" (${piezas} piezas${componentesSalida ? `: ${tarimaSalidaSel.componentes.map(c => `${c.nombre} ${c.piezas}`).join(', ')}` : ''}) con destino a: ${destinoSalidaTexto}?`
@@ -4362,7 +4383,7 @@ document.addEventListener('click', (e) => {
                 vista.innerHTML = `Elige la tarima de <span style="color: #fff; font-size: 13px;">${escaparHtmlEtiqueta(proy)}</span> y captura cuántas piezas salen de cada componente.`;
             } else if (proy && compFinal === '__TARIMA_COMPLETA__') {
                 vista.style.display = 'block';
-                vista.innerHTML = `Se retirará la <span style="color: #fff; font-size: 13px;">tarima completa de ${escaparHtmlEtiqueta(proy)}</span> con todos sus componentes.`;
+                vista.innerHTML = `Se ${tipoMovimientoSeleccionado === 'REUBICACION' ? 'moverá' : 'retirará'} la <span style="color: #fff; font-size: 13px;">tarima completa de ${escaparHtmlEtiqueta(proy)}</span> con todos sus componentes.`;
             } else if (proy && compFinal) {
                 vista.style.display = 'block';
                 vista.innerHTML = `Identificador oficial: <span style="color: #fff; font-size: 13px;">${proy}-${compFinal}</span>`;
@@ -4383,7 +4404,7 @@ document.addEventListener('click', (e) => {
 
         // SALIDA de tarima completa: las piezas salen solas del total de la tarima elegida
         function esSalidaTarimaCompleta() {
-            return tipoMovimientoSeleccionado === 'SALIDA' && document.getElementById('selectComponente')?.value === '__TARIMA_COMPLETA__';
+            return (tipoMovimientoSeleccionado === 'SALIDA' || tipoMovimientoSeleccionado === 'REUBICACION') && document.getElementById('selectComponente')?.value === '__TARIMA_COMPLETA__';
         }
         function aplicarModoTarimaCompleta() {
             const grupoPzas = document.getElementById('grupoPiezasSimple');
@@ -4395,7 +4416,7 @@ document.addEventListener('click', (e) => {
             pzas.required = !sinPiezasUnicas;
         }
         function esSalidaVariosComponentes() {
-            return tipoMovimientoSeleccionado === 'SALIDA' && document.getElementById('selectComponente')?.value === '__VARIOS_COMPONENTES__';
+            return (tipoMovimientoSeleccionado === 'SALIDA' || tipoMovimientoSeleccionado === 'REUBICACION') && document.getElementById('selectComponente')?.value === '__VARIOS_COMPONENTES__';
         }
 
         // Si cambian el texto del proyecto, también se actualiza la vista previa
@@ -4711,7 +4732,7 @@ document.addEventListener('click', (e) => {
         }
 
         function actualizarTarimasDisponiblesSalida() {
-            if (tipoMovimientoSeleccionado !== 'SALIDA') return;
+            if (tipoMovimientoSeleccionado !== 'SALIDA' && tipoMovimientoSeleccionado !== 'REUBICACION') return;
 
             const select = document.getElementById('selectTarimaSalida');
             const aviso = document.getElementById('avisoTarimaSalida');
@@ -4924,7 +4945,7 @@ document.addEventListener('click', (e) => {
                 fijar('apiladoOrigen', o.apilado);
             }
 
-            if (aviso) aviso.innerHTML = `<span style="color: var(--kpa-cyan);">Retirarás de: ${escaparHtmlEtiqueta(tarima.ubicacion_exacta.texto)}${tarima.componente_salida ? ` (${escaparHtmlEtiqueta(tarima.componente_salida)})` : ''}. Disponibles: ${tarima.piezas} pzas.</span>`;
+            if (aviso) aviso.innerHTML = `<span style="color: var(--kpa-cyan);">${tipoMovimientoSeleccionado === 'REUBICACION' ? 'Moverás' : 'Retirarás'} de: ${escaparHtmlEtiqueta(tarima.ubicacion_exacta.texto)}${tarima.componente_salida ? ` (${escaparHtmlEtiqueta(tarima.componente_salida)})` : ''}. Disponibles: ${tarima.piezas} pzas.</span>`;
         }
 
                     // Conectar al buscador de proyecto para que actualice la lista de tarimas al escribir
