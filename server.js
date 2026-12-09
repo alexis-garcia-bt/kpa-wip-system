@@ -478,7 +478,7 @@ const lineasComponentes = (comps) => (Array.isArray(comps) && comps.length)
 
 // Quita los prefijos internos ("Procedencia: ", "Retirado de: ", "Destino Externo: ") para que se lea limpio.
 const ubicacionLegible = (txt) => String(txt || 'N/A')
-    .replace(/^(Procedencia|Retirado de|Destino Externo):\s*/i, '').trim() || 'N/A';
+    .replace(/^(Procedencia|Retirado de|Destino Externo):\s*/i, '').replace(/\bPRODUCCION\b/g, 'PRODUCCIÓN').trim() || 'N/A';
 
 function textoMovimiento(mov) {
     const tipo = normalizarTipo(mov.tipo);
@@ -492,8 +492,9 @@ function textoMovimiento(mov) {
     const origen = escaparHtml(ubicacionLegible(mov.origen));
     const destino = escaparHtml(ubicacionLegible(mov.destino));
     let ubicacion;
-    if (tipo === 'ENTRADA') ubicacion = [`<b>Procedencia:</b> ${origen}`, `<b>Ubicación:</b> ${destino}`];
-    else if (tipo === 'SALIDA') ubicacion = [`<b>Sacado de:</b> ${origen}`, `<b>Destino:</b> ${destino}`];
+    // Origen siempre como "De:"; el destino conserva su etiqueta según el tipo
+    if (tipo === 'ENTRADA') ubicacion = [`<b>De:</b> ${origen}`, `<b>Ubicación:</b> ${destino}`];
+    else if (tipo === 'SALIDA') ubicacion = [`<b>De:</b> ${origen}`, `<b>Destino:</b> ${destino}`];
     else ubicacion = [`<b>De:</b> ${origen}`, `<b>A:</b> ${destino}`];
 
     return [
@@ -617,21 +618,29 @@ app.post('/api/movimientos', (req, res) => {
     };
 
     validarExistencia(() => {
-                // 2. ORIGEN: Limpieza de "R" y "N"
-        const procedenciaOrVal = (data.procedencia_origen || data.origen || 'PRODUCCIÓN').toUpperCase();
+        // 2. ORIGEN
+        // La procedencia elegida manda: solo 'OTRO RACK WIP' lleva coordenada de rack.
+        // PRODUCCIÓN, LOTE 6, PISO y TRAILER / EMBARQUES se guardan como "Procedencia: X",
+        // aunque el navegador mande valores sobrantes de los selectores de rack (ocultos).
+        const sinAcentos = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const procedenciaOrVal = String(data.procedencia_origen || data.origen || 'PRODUCCIÓN').toUpperCase().trim();
+        const procedenciaClave = sinAcentos(procedenciaOrVal);
         let ubicacionOrigenVal = '';
         
         const rackOrigenRaw = (data.rack_origen || 'N/A').toString().toUpperCase().trim();
         const nivelOrigenRaw = (data.nivel_origen || 'N/A').toString().trim();
+        const vieneDeRack = data.procedencia_origen
+            ? procedenciaClave === 'OTRO RACK WIP'
+            : (rackOrigenRaw !== 'N/A' && rackOrigenRaw !== '' && rackOrigenRaw !== 'PISO' && rackOrigenRaw !== 'LOTE 6');
 
-        if (rackOrigenRaw === 'PISO' || rackOrigenRaw === 'LOTE 6') {
-            ubicacionOrigenVal = `Procedencia: ${rackOrigenRaw}`;
-        } else if (rackOrigenRaw !== 'N/A' && rackOrigenRaw !== '') {
+        if (vieneDeRack && rackOrigenRaw !== 'N/A' && rackOrigenRaw !== '') {
             const rackOrigenLimpio = rackOrigenRaw.replace(/^RACK\s*/i, '').replace(/^R/i, '').trim();
             const nivelOrigenLimpio = nivelOrigenRaw.replace(/^NIVEL\s*/i, '').replace(/^N/i, '').trim() || '1';
             const ladoOrigen = data.lado_origen || 'IZQUIERDO';
             const posOrigen = data.apilado_origen || '1';
             ubicacionOrigenVal = `Retirado de: RACK ${rackOrigenLimpio}, Nivel: ${nivelOrigenLimpio}, Lado: ${ladoOrigen}, Pos: ${posOrigen}`;
+        } else if (!data.procedencia_origen && (rackOrigenRaw === 'PISO' || rackOrigenRaw === 'LOTE 6')) {
+            ubicacionOrigenVal = `Procedencia: ${rackOrigenRaw}`;
         } else {
             ubicacionOrigenVal = `Procedencia: ${procedenciaOrVal}`;
         }
