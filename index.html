@@ -3081,7 +3081,7 @@ document.addEventListener('click', (e) => {
                         : document.getElementById('inputPiezas').value;
             // SALIDA de tarima completa: un renglón de SALIDA por componente con todas sus piezas
             const componentesSalida = (salidaTarimaCompleta && tarimaSalidaSel.componentes && tarimaSalidaSel.componentes.length)
-                ? tarimaSalidaSel.componentes.map(c => ({ proyecto: c.proyecto, piezas: c.piezas }))
+                ? tarimaSalidaSel.componentes.map(c => ({ proyecto: c.proyecto, piezas: c.piezas, componente: c.nombre }))
                 : null;
             const fechaProceso = document.getElementById('inputFechaProceso').value;
             const ambosLados = document.getElementById('ambosLadosCheck')?.checked;
@@ -3148,6 +3148,8 @@ document.addEventListener('click', (e) => {
                 proyecto: (esEntrada || salidaVarios) ? proyBase : (salidaTarimaCompleta && !componentesSalida ? (tarimaSalidaSel.proyecto || proyBase) : proyecto),
                 ...(componentesSalida ? { componentes_salida: componentesSalida } : {}),
                 ...(componentesVarios ? { componentes: componentesVarios } : {}),
+                // Clave exacta de la tarima elegida: el servidor valida y descuenta cada componente dentro de ESA tarima
+                ...(tarimaSalidaSel && tarimaSalidaSel.clave_ubicacion ? { clave_ubicacion: tarimaSalidaSel.clave_ubicacion } : {}),
                 proyecto_base: proyBase,
                 piezas: piezas,
                 ...(esEntrada ? { componentes: componentesTarima } : {}),
@@ -3280,7 +3282,8 @@ document.addEventListener('click', (e) => {
         function limpiarTextoUbicacion(txt) {
             let t = String(txt || '').trim();
             if (!t || t.toUpperCase() === 'N/A') return '';
-            t = t.replace(/^(Procedencia|Retirado de|Destino Externo):\s*/i, '')
+            t = t.replace(/\s*\[CLAVE [^\]]+\]\s*$/i, '')
+                 .replace(/^(Procedencia|Retirado de|Destino Externo):\s*/i, '')
                  .replace(/RACK\s*R(?=\d)/gi, 'RACK ')
                  .replace(/Nivel:\s*N?/gi, 'Nivel ')
                  .replace(/Lado:\s*/gi, '')
@@ -4791,7 +4794,10 @@ document.addEventListener('click', (e) => {
                     return { error: `STOCK INSUFICIENTE:\n\nDe ${nombre} solo hay ${disp} piezas en esta tarima.\nNo es posible retirar ${pzas} piezas.` };
                 }
             }
-            return { lista: Object.entries(suma).map(([componente, piezas]) => ({ componente, piezas })) };
+            // proyecto = nombre exacto del componente en el inventario de ESTA tarima (ej. "EXP00276-REJILLA B")
+            return { lista: Object.entries(suma).map(([componente, piezas]) => ({
+                componente, piezas, proyecto: (tarima.componentes.find(c => c.nombre === componente) || {}).proyecto || ''
+            })) };
         }
 
         function actualizarTotalSalida() {

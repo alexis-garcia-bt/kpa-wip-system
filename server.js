@@ -191,6 +191,22 @@ function generarClaveUbicacion(proy, rackVal, nivelVal, ladoVal, posVal, textoUb
 // Reconstruye el inventario vivo (piezas por proyecto y ubicación exacta) a partir
 // de todos los movimientos: ENTRADA suma, SALIDA resta, REUBICACIÓN mueve.
 // Lo usan /api/materiales y la validación de posición ocupada de las ENTRADAS.
+// Clave exacta de la tarima ("RACK 3__NIVEL 2__IZQUIERDO__POS 1") tal como la regresa /api/materiales
+// en clave_ubicacion. Regresa la clave normalizada o '' si no tiene ese formato.
+function normalizarClaveTarima(raw) {
+    const c = String(raw || '').toUpperCase().trim();
+    return /^RACK [^_]+__NIVEL [^_]+__[^_]+__POS [^_]+$/.test(c) ? c : '';
+}
+
+// Una SALIDA / REUBICACIÓN puede guardar la clave exacta de la tarima al final del origen
+// ("... [CLAVE RACK 3__NIVEL 2__IZQUIERDO__POS 1]") cuando el texto solo no la reproduce igual.
+const MARCA_CLAVE = /\s*\[CLAVE ([^\]]+)\]\s*$/i;
+function claveOrigenMovimiento(proy, textoOrigen) {
+    const m = String(textoOrigen || '').match(MARCA_CLAVE);
+    if (m) return `${proy}__${m[1].toUpperCase().trim()}`;
+    return generarClaveUbicacion(proy, null, null, null, null, textoOrigen);
+}
+
 function calcularInventario(filas, compsPorMov) {
     const inventarioMap = {};
 
@@ -231,7 +247,7 @@ function calcularInventario(filas, compsPorMov) {
 
         } else if (tipo === 'SALIDA') {
             // Busca la coordenada exacta de origen de donde se retiró
-            const claveOrigen = generarClaveUbicacion(proy, null, null, null, null, item.ubicacion_origen);
+            const claveOrigen = claveOrigenMovimiento(proy, item.ubicacion_origen);
 
             if (inventarioMap[claveOrigen]) {
                 inventarioMap[claveOrigen].piezas -= cant;
@@ -249,7 +265,7 @@ function calcularInventario(filas, compsPorMov) {
             }
 
         } else if (tipo === 'REUBICACION') {
-            const claveOrigen = generarClaveUbicacion(proy, null, null, null, null, item.ubicacion_origen);
+            const claveOrigen = claveOrigenMovimiento(proy, item.ubicacion_origen);
             const claveDestino = generarClaveUbicacion(proy, item.rack, item.nivel, item.lado, item.posicion, item.ubicacion_destino);
 
             if (inventarioMap[claveOrigen]) {
@@ -478,7 +494,7 @@ const lineasComponentes = (comps) => (Array.isArray(comps) && comps.length)
 
 // Quita los prefijos internos ("Procedencia: ", "Retirado de: ", "Destino Externo: ") para que se lea limpio.
 const ubicacionLegible = (txt) => String(txt || 'N/A')
-    .replace(/^(Procedencia|Retirado de|Destino Externo):\s*/i, '').replace(/\bPRODUCCION\b/g, 'PRODUCCIÓN').trim() || 'N/A';
+    .replace(MARCA_CLAVE, '').replace(/^(Procedencia|Retirado de|Destino Externo):\s*/i, '').replace(/\bPRODUCCION\b/g, 'PRODUCCIÓN').trim() || 'N/A';
 
 function textoMovimiento(mov) {
     const tipo = normalizarTipo(mov.tipo);
@@ -576,10 +592,22 @@ app.post('/api/movimientos', (req, res) => {
     if (tipoMov === 'SALIDA' && data.componentes !== undefined && data.componentes_salida === undefined) {
         const base = String(data.proyecto_base || '').toUpperCase().trim();
         if (!base) return res.status(400).json({ success: false, error: 'La salida de varios componentes necesita proyecto_base.' });
-        const { lista, error } = normalizarComponentes(data.componentes);
-        if (error) return res.status(400).json({ success: false, error });
-        if (!lista) return res.status(400).json({ success: false, error: 'componentes debe ser una lista.' });
-        data.componentes_salida = lista.map(c => ({ proyecto: `${base}-${c.componente}`, piezas: c.piezas }));
+        if (!Array.isArray(data.componentes) || data.componentes.length === 0 || data.componentes.length > 20) {
+            return res.status(400).json({ success: false, error: 'La salida debe traer entre 1 y 20 componentes.' });
+        }
+        // Se usa el proyecto exacto del inventario que manda el frontend (c.proyecto);
+        // si no viene, se arma "BASE-COMPONENTE". Renglones del mismo componente se suman.
+        const porProyecto = {};
+        for (const c of data.componentes) {
+            const nombre = String((c && c.componente) || '').toUpperCase().trim().slice(0, 60);
+            const proy = String((c && c.proyecto) || (nombre ? `${base}-${nombre}` : '')).toUpperCase().trim().slice(0, 120);
+            const pzas = Number(c && c.piezas);
+            if (!proy) return res.status(400).json({ success: false, error: 'Cada componente necesita un nombre.' });
+            if (!Number.isInteger(pzas) || pzas <= 0) return res.status(400).json({ success: false, error: `Piezas inválidas para ${nombre || proy}.` });
+            porProyecto[proy] = porProyecto[proy] || { proyecto: proy, piezas: 0, componente: nombre };
+            porProyecto[proy].piezas += pzas;
+        }
+        data.componentes_salida = Object.values(porProyecto);
     }
     if (tipoMov === 'SALIDA' && data.componentes_salida !== undefined) {
         const raw = data.componentes_salida;
@@ -592,7 +620,8 @@ app.post('/api/movimientos', (req, res) => {
             const pzas = Number(c && c.piezas);
             if (!proy) return res.status(400).json({ success: false, error: 'Cada componente de la salida necesita su proyecto.' });
             if (!Number.isInteger(pzas) || pzas <= 0) return res.status(400).json({ success: false, error: `Piezas inválidas para ${proy}.` });
-            componentesSalida.push({ proyecto: proy, piezas: pzas });
+            const nombre = String((c && c.componente) || '').toUpperCase().trim().slice(0, 60);
+            componentesSalida.push({ proyecto: proy, piezas: pzas, componente: nombre });
         }
     }
 
@@ -633,7 +662,21 @@ app.post('/api/movimientos', (req, res) => {
             ? procedenciaClave === 'OTRO RACK WIP'
             : (rackOrigenRaw !== 'N/A' && rackOrigenRaw !== '' && rackOrigenRaw !== 'PISO' && rackOrigenRaw !== 'LOTE 6');
 
-        if (vieneDeRack && rackOrigenRaw !== 'N/A' && rackOrigenRaw !== '') {
+        // SALIDA con la clave exacta de la tarima elegida: el origen sale de esa clave
+        const claveTarimaSalida = tipoMov === 'SALIDA' ? normalizarClaveTarima(data.clave_ubicacion) : '';
+        if (claveTarimaSalida) {
+            const [rK, nK, lK, pK] = claveTarimaSalida.split('__');
+            const r = rK.replace(/^RACK\s*/, '');
+            if (r === 'LOTE 6' || r === 'PISO') {
+                ubicacionOrigenVal = `Procedencia: ${r}`;
+            } else {
+                ubicacionOrigenVal = `Retirado de: RACK ${r}, Nivel: ${nK.replace(/^NIVEL\s*/, '')}, Lado: ${lK}, Pos: ${pK.replace(/^POS\s*/, '')}`;
+            }
+            // Si el texto no reproduce exactamente la clave, se guarda la clave al final para que
+            // el inventario descuente de esa tarima y no de otra
+            const claveTexto = generarClaveUbicacion('X', null, null, null, null, ubicacionOrigenVal).split('__').slice(1).join('__');
+            if (claveTexto !== claveTarimaSalida) ubicacionOrigenVal += ` [CLAVE ${claveTarimaSalida}]`;
+        } else if (vieneDeRack && rackOrigenRaw !== 'N/A' && rackOrigenRaw !== '') {
             const rackOrigenLimpio = rackOrigenRaw.replace(/^RACK\s*/i, '').replace(/^R/i, '').trim();
             const nivelOrigenLimpio = nivelOrigenRaw.replace(/^NIVEL\s*/i, '').replace(/^N/i, '').trim() || '1';
             const ladoOrigen = data.lado_origen || 'IZQUIERDO';
@@ -779,7 +822,7 @@ app.post('/api/movimientos', (req, res) => {
         // se rechaza en lugar de restar "del primero que encuentre".
         const validarStockSalida = (cb) => {
             if (tipoMov !== 'SALIDA') return cb();
-            if (rackOrigenRaw === 'N/A' || rackOrigenRaw === '') {
+            if (!claveTarimaSalida && (rackOrigenRaw === 'N/A' || rackOrigenRaw === '')) {
                 return res.status(400).json({
                     success: false,
                     error: 'UBICACION_ORIGEN_REQUERIDA',
@@ -799,27 +842,35 @@ app.post('/api/movimientos', (req, res) => {
                     console.error("Error validando salida:", err.message);
                     return res.status(500).json({ success: false, error: 'No se pudo verificar el stock de la ubicación. Intenta de nuevo.' });
                 }
+                // Stock vivo por componente = ENTRADAS (con su detalle de tarima_componentes) - SALIDAS - REUBICACIONES.
+                // Con la clave exacta de la tarima se busca cada componente DENTRO de esa tarima.
                 const inventario = calcularInventario(filas || [], compsPorMov);
-                // Si un mismo componente viene repetido, se suma lo que se pide de él
                 const pedido = {};
                 renglones.forEach(r => {
-                    const clave = generarClaveUbicacion(r.proyecto, null, null, null, null, ubicacionOrigenVal);
-                    pedido[clave] = pedido[clave] || { proyecto: r.proyecto, piezas: 0 };
+                    const clave = claveTarimaSalida
+                        ? `${r.proyecto}__${claveTarimaSalida}`
+                        : generarClaveUbicacion(r.proyecto, null, null, null, null, ubicacionOrigenVal);
+                    const base = String(data.proyecto_base || '').toUpperCase().trim();
+                    const nombre = r.componente || (base && r.proyecto.startsWith(`${base}-`) ? r.proyecto.slice(base.length + 1) : r.proyecto);
+                    pedido[clave] = pedido[clave] || { proyecto: r.proyecto, componente: nombre, piezas: 0 };
                     pedido[clave].piezas += r.piezas;
                 });
-                const origenTxt = ubicacionOrigenVal.replace(/^(Retirado de|Procedencia):\s*/i, '');
-                for (const [clave, p] of Object.entries(pedido)) {
-                    const disponibles = inventario[clave] ? inventario[clave].piezas : 0;
-                    if (disponibles < p.piezas) {
-                        return res.status(409).json({
-                            success: false,
-                            error: 'STOCK_EN_UBICACION',
-                            detalle: disponibles > 0
-                                ? `En ${origenTxt} solo hay ${disponibles} pzas de ${p.proyecto}; no se pueden retirar ${p.piezas}.`
-                                : `No hay piezas de ${p.proyecto} en ${origenTxt}.`,
-                            proyecto: p.proyecto, disponibles, solicitadas: p.piezas
-                        });
-                    }
+                const origenTxt = ubicacionOrigenVal.replace(MARCA_CLAVE, '').replace(/^(Retirado de|Procedencia):\s*/i, '');
+                // Se revisan todos los componentes y se avisa de cada uno que no alcance
+                const faltantes = Object.entries(pedido)
+                    .map(([clave, p]) => ({ ...p, disponibles: inventario[clave] ? Math.max(0, inventario[clave].piezas) : 0 }))
+                    .filter(p => p.disponibles < p.piezas);
+                if (faltantes.length) {
+                    const lineas = faltantes.map(p => p.disponibles > 0
+                        ? `${p.componente}: hay ${p.disponibles} pzas en esta tarima, pediste ${p.piezas}.`
+                        : `${p.componente}: no hay piezas en esta tarima, pediste ${p.piezas}.`);
+                    return res.status(409).json({
+                        success: false,
+                        error: 'STOCK_EN_UBICACION',
+                        detalle: `Stock insuficiente en ${origenTxt}:\n${lineas.join('\n')}`,
+                        faltantes: faltantes.map(p => ({ componente: p.componente, proyecto: p.proyecto, disponibles: p.disponibles, solicitadas: p.piezas })),
+                        proyecto: faltantes[0].proyecto, disponibles: faltantes[0].disponibles, solicitadas: faltantes[0].piezas
+                    });
                 }
                 cb();
             }));
