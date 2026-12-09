@@ -4,8 +4,18 @@
     <link rel="icon" type="image/png" href="logo-kpa.png?v=2">
 
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>KPA - Control WIP v11.0</title>
+
+    <!-- PWA: app instalable (Android / escritorio / iOS) -->
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#0a1c42">
+    <meta name="application-name" content="KPA WIP">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="KPA">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
     <style>
         /* ==========================================================
            KPA WIP · SISTEMA VISUAL (dark mode moderno)
@@ -767,6 +777,43 @@ body { min-height: 100dvh; }
         min-width: 0 !important;
     }
 }
+
+/* ==========================================================
+   BOTÓN FLOTANTE "INSTALAR APP" (PWA)
+   Oculto por defecto; solo se muestra si el navegador ofrece instalar.
+   Sin animaciones ni transiciones (evita líneas negras en celular).
+   ========================================================== */
+#pwaInstalar {
+    position: fixed;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    z-index: 9000;
+    display: none;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    background: var(--kpa-navy);
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    box-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.8);
+}
+#pwaInstalar.visible { display: flex; }
+#btnInstalarApp {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 16px; border: 0; border-radius: 999px;
+    background: var(--kpa-blue); color: #fff;
+    font: inherit; font-size: 13px; font-weight: 800; letter-spacing: 0.3px;
+    cursor: pointer;
+}
+#btnInstalarApp:hover { background: var(--kpa-blue-hover); }
+#btnInstalarApp svg { width: 18px; height: 18px; flex: none; }
+#btnCerrarInstalar {
+    width: 32px; height: 32px; border: 0; border-radius: 50%;
+    background: transparent; color: var(--text-muted);
+    font-size: 18px; line-height: 1; cursor: pointer;
+}
+#btnCerrarInstalar:hover { color: var(--text-main); }
+@media print { #pwaInstalar { display: none !important; } }
 
     </style>
     <!-- LECTOR DE CÓDIGO DE BARRAS INDUSTRIAL -->
@@ -4624,6 +4671,61 @@ document.addEventListener('click', (e) => {
                         actualizarTarimasDisponiblesSalida();
                     };
 
+    </script>
+
+    <!-- PWA: botón flotante "Instalar App" (solo aparece si el navegador permite instalar) -->
+    <div id="pwaInstalar" role="region" aria-label="Instalar aplicación">
+        <button type="button" id="btnInstalarApp">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/>
+            </svg>
+            Instalar App
+        </button>
+        <button type="button" id="btnCerrarInstalar" aria-label="Ocultar">&times;</button>
+    </div>
+    <script>
+        // Registro del service worker (necesario para que la app sea instalable).
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/service-worker.js').catch((err) => {
+                    console.warn('[KPA PWA] No se pudo registrar el service worker:', err);
+                });
+            });
+        }
+
+        // Botón "Instalar App": el navegador avisa con beforeinstallprompt cuando se puede instalar.
+        (function () {
+            const caja = document.getElementById('pwaInstalar');
+            const btn = document.getElementById('btnInstalarApp');
+            const cerrar = document.getElementById('btnCerrarInstalar');
+            let aviso = null;
+
+            const yaInstalada = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+            const ocultar = () => caja.classList.remove('visible');
+
+            window.addEventListener('beforeinstallprompt', (e) => {
+                e.preventDefault();
+                aviso = e;
+                if (!yaInstalada && sessionStorage.getItem('kpaOcultarInstalar') !== '1') {
+                    caja.classList.add('visible');
+                }
+            });
+
+            btn.addEventListener('click', async () => {
+                if (!aviso) return;
+                ocultar();
+                aviso.prompt();
+                try { await aviso.userChoice; } catch (_) {}
+                aviso = null;
+            });
+
+            cerrar.addEventListener('click', () => {
+                sessionStorage.setItem('kpaOcultarInstalar', '1');
+                ocultar();
+            });
+
+            window.addEventListener('appinstalled', () => { aviso = null; ocultar(); });
+        })();
     </script>
 </body>
 </html>
