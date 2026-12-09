@@ -949,6 +949,7 @@ body { min-height: 100dvh; }
                         <select id="selectComponente" onchange="actualizarVistaPreviaComponente()" required style="margin-bottom: 8px;">
                             <option value="">-- SELECCIONA EL COMPONENTE --</option>
                             <option value="__TARIMA_COMPLETA__" data-solo-salida="1" hidden disabled>TARIMA COMPLETA (TODOS SUS COMPONENTES)</option>
+                            <option value="__VARIOS_COMPONENTES__" data-solo-salida="1" hidden disabled>VARIOS COMPONENTES DE UNA TARIMA</option>
                             <option value="REJILLA A">REJILLA A</option>
                             <option value="REJILLA B">REJILLA B</option>
                             <option value="REJILLA C">REJILLA C</option>
@@ -1042,6 +1043,14 @@ body { min-height: 100dvh; }
                                 <option value="">-- ESCRIBE PRIMERO EL NÚMERO DE PROYECTO ARRIBA --</option>
                             </select>
                             <div id="avisoTarimaSalida" style="margin-top: 8px; font-size: 12px; font-weight: bold;"></div>
+
+                            <!-- SALIDA de varios componentes: qué sale de cada componente de la tarima elegida -->
+                            <div id="bloqueComponentesSalida" style="display: none; margin-top: 12px;">
+                                <label style="display: block; margin-bottom: 8px;">Componentes que salen de esta tarima:</label>
+                                <div id="listaComponentesSalida"></div>
+                                <button type="button" onclick="agregarFilaComponenteSalida()" style="background: transparent; color: var(--kpa-cyan); border: 1px dashed var(--kpa-cyan); padding: 10px 14px; border-radius: 10px; font-weight: 800; font-size: 12px; cursor: pointer; width: 100%; text-transform: uppercase; letter-spacing: 0.5px;">+ Agregar componente</button>
+                                <div id="totalComponentesSalida" style="margin-top: 8px; font-size: 12px; font-weight: bold;"></div>
+                            </div>
                         </div>
                     </div>
 
@@ -2903,13 +2912,12 @@ async function cargarPersonalEnLinea() {
 
     configurarModoComponentes(tipo === 'ENTRADA');
 
-    // "Tarima completa" solo existe en SALIDA
-    const optTarima = document.querySelector('#selectComponente option[value="__TARIMA_COMPLETA__"]');
-    if (optTarima) {
-        optTarima.hidden = optTarima.disabled = tipo !== 'SALIDA';
-        const selComp = document.getElementById('selectComponente');
-        if (tipo !== 'SALIDA' && selComp && selComp.value === '__TARIMA_COMPLETA__') selComp.value = '';
-    }
+    // "Tarima completa" y "Varios componentes" solo existen en SALIDA
+    const selComp = document.getElementById('selectComponente');
+    document.querySelectorAll('#selectComponente option[data-solo-salida]').forEach(opt => {
+        opt.hidden = opt.disabled = tipo !== 'SALIDA';
+        if (tipo !== 'SALIDA' && selComp && selComp.value === opt.value) selComp.value = '';
+    });
     aplicarModoTarimaCompleta();
     if (tipo === 'SALIDA') obtenerCatalogoEtiqueta();
 
@@ -3020,7 +3028,9 @@ document.addEventListener('click', (e) => {
             const compSel = document.getElementById('selectComponente')?.value || '';
             const compOtro = (document.getElementById('inputComponenteOtro')?.value || '').trim().toUpperCase();
             const salidaTarimaCompleta = tipoMovimientoSeleccionado === 'SALIDA' && compSel === '__TARIMA_COMPLETA__';
-            const componenteElegido = salidaTarimaCompleta ? '' : (compSel === 'OTRO' ? compOtro : compSel);
+            const salidaVarios = tipoMovimientoSeleccionado === 'SALIDA' && compSel === '__VARIOS_COMPONENTES__';
+            const salidaPorTarima = salidaTarimaCompleta || salidaVarios;
+            const componenteElegido = salidaPorTarima ? '' : (compSel === 'OTRO' ? compOtro : compSel);
 
             // Ubicación elegida en el selector de SALIDA: es obligatoria, la SALIDA descuenta
             // exactamente de esa coordenada (y de ese componente)
@@ -3028,14 +3038,14 @@ document.addEventListener('click', (e) => {
             const tarimaSalidaSel = (tipoMovimientoSeleccionado === 'SALIDA' && idxTarimaSalida !== '' && idxTarimaSalida != null)
                 ? tarimasDisponiblesSalida[parseInt(idxTarimaSalida, 10)] : null;
             if (tipoMovimientoSeleccionado === 'SALIDA' && !tarimaSalidaSel) {
-                alert(salidaTarimaCompleta
-                    ? 'Selecciona qué tarima completa vas a retirar.'
+                alert(salidaPorTarima
+                    ? 'Selecciona de qué tarima vas a retirar.'
                     : 'Selecciona de qué ubicación (Rack, Nivel, Lado o Lote 6 / Piso) vas a retirar el material.');
                 return;
             }
             const origenSalida = tarimaSalidaSel ? origenSalidaDesdeTarima(tarimaSalidaSel) : null;
             // SALIDA parcial: el proyecto-componente es el de la ubicación elegida
-            const proyecto = (tarimaSalidaSel && !salidaTarimaCompleta)
+            const proyecto = (tarimaSalidaSel && !salidaPorTarima)
                 ? String(tarimaSalidaSel.proyecto || '').toUpperCase().trim()
                 : (componenteElegido ? `${proyBase}-${componenteElegido}` : proyBase);
 
@@ -3054,11 +3064,21 @@ document.addEventListener('click', (e) => {
                 }
             }
 
+            // SALIDA de varios componentes: lo capturado en la lista, validado contra lo que tiene la tarima
+            let componentesVarios = null;
+            if (salidaVarios) {
+                const { lista, error } = obtenerComponentesSalida(tarimaSalidaSel);
+                if (error) { alert(error); return; }
+                componentesVarios = lista;
+            }
+
             const piezas = esEntrada
                 ? String(componentesTarima.reduce((acc, c) => acc + c.piezas, 0))
                 : salidaTarimaCompleta
                     ? String(tarimaSalidaSel.piezas || 0)
-                    : document.getElementById('inputPiezas').value;
+                    : salidaVarios
+                        ? String(componentesVarios.reduce((acc, c) => acc + c.piezas, 0))
+                        : document.getElementById('inputPiezas').value;
             // SALIDA de tarima completa: un renglón de SALIDA por componente con todas sus piezas
             const componentesSalida = (salidaTarimaCompleta && tarimaSalidaSel.componentes && tarimaSalidaSel.componentes.length)
                 ? tarimaSalidaSel.componentes.map(c => ({ proyecto: c.proyecto, piezas: c.piezas }))
@@ -3111,7 +3131,9 @@ document.addEventListener('click', (e) => {
                 }
 
                 const destinoSalidaTexto = document.getElementById('destinoSalidaSelect')?.value || 'BASURA / SCRAP';
-                const confirmar = confirm(salidaTarimaCompleta
+                const confirmar = confirm(salidaVarios
+                    ? ` CONFIRMACIÓN DE SALIDA (VARIOS COMPONENTES):\n\n¿Retirar de ${ubicTxt} (${proyBase}):\n${componentesVarios.map(c => `- ${c.piezas} pzas de ${c.componente}`).join('\n')}\n\nTotal: ${piezas} piezas con destino a: ${destinoSalidaTexto}?`
+                    : salidaTarimaCompleta
                     ? ` CONFIRMACIÓN DE SALIDA (TARIMA COMPLETA):\n\n¿Retirar toda la tarima de "${proyBase}" (${piezas} piezas${componentesSalida ? `: ${tarimaSalidaSel.componentes.map(c => `${c.nombre} ${c.piezas}`).join(', ')}` : ''}) con destino a: ${destinoSalidaTexto}?`
                     : ` CONFIRMACIÓN DE SALIDA:\n\n¿Estás seguro de retirar ${piezas} piezas de "${proyecto}" de ${ubicTxt} con destino a: ${destinoSalidaTexto}?`);
                 if (!confirmar) return;
@@ -3123,8 +3145,9 @@ document.addEventListener('click', (e) => {
                 personal: usuarioActual.nombre ? `${usuarioActual.nombre} (${usuarioActual.rol})` : 'OPERADOR GENERAL',
                 turno: usuarioActual.turno,
                 tipo_movimiento: tipoMovimientoSeleccionado,
-                proyecto: esEntrada ? proyBase : (salidaTarimaCompleta && !componentesSalida ? (tarimaSalidaSel.proyecto || proyBase) : proyecto),
+                proyecto: (esEntrada || salidaVarios) ? proyBase : (salidaTarimaCompleta && !componentesSalida ? (tarimaSalidaSel.proyecto || proyBase) : proyecto),
                 ...(componentesSalida ? { componentes_salida: componentesSalida } : {}),
+                ...(componentesVarios ? { componentes: componentesVarios } : {}),
                 proyecto_base: proyBase,
                 piezas: piezas,
                 ...(esEntrada ? { componentes: componentesTarima } : {}),
@@ -3217,6 +3240,7 @@ document.addEventListener('click', (e) => {
                     const vistaPrevia = document.getElementById('vistaPreviaMaterial');
                     if (vistaPrevia) vistaPrevia.style.display = 'none';
                     reiniciarComponentesTarima();
+                    mostrarComponentesSalida(null);
                     const inputNota = document.getElementById('inputNotaLote6');
                     if (inputNota) inputNota.value = '';
                     document.getElementById('inputFechaProceso').value = new Date().toISOString().split('T')[0];
@@ -4242,7 +4266,10 @@ document.addEventListener('click', (e) => {
             const compFinal = sel.value === 'OTRO' ? (inputOtro?.value.trim().toUpperCase() || '') : sel.value;
             aplicarModoTarimaCompleta();
 
-            if (proy && compFinal === '__TARIMA_COMPLETA__') {
+            if (proy && compFinal === '__VARIOS_COMPONENTES__') {
+                vista.style.display = 'block';
+                vista.innerHTML = `Elige la tarima de <span style="color: #fff; font-size: 13px;">${escaparHtmlEtiqueta(proy)}</span> y captura cuántas piezas salen de cada componente.`;
+            } else if (proy && compFinal === '__TARIMA_COMPLETA__') {
                 vista.style.display = 'block';
                 vista.innerHTML = `Se retirará la <span style="color: #fff; font-size: 13px;">tarima completa de ${escaparHtmlEtiqueta(proy)}</span> con todos sus componentes.`;
             } else if (proy && compFinal) {
@@ -4271,9 +4298,13 @@ document.addEventListener('click', (e) => {
             const grupoPzas = document.getElementById('grupoPiezasSimple');
             const pzas = document.getElementById('inputPiezas');
             if (!grupoPzas || !pzas || tipoMovimientoSeleccionado === 'ENTRADA') return;
-            const completa = esSalidaTarimaCompleta();
-            grupoPzas.style.display = completa ? 'none' : 'block';
-            pzas.required = !completa;
+            // Tarima completa y varios componentes no usan el campo de piezas único
+            const sinPiezasUnicas = esSalidaTarimaCompleta() || esSalidaVariosComponentes();
+            grupoPzas.style.display = sinPiezasUnicas ? 'none' : 'block';
+            pzas.required = !sinPiezasUnicas;
+        }
+        function esSalidaVariosComponentes() {
+            return tipoMovimientoSeleccionado === 'SALIDA' && document.getElementById('selectComponente')?.value === '__VARIOS_COMPONENTES__';
         }
 
         // Si cambian el texto del proyecto, también se actualiza la vista previa
@@ -4599,11 +4630,14 @@ document.addEventListener('click', (e) => {
             const proyBase = (document.getElementById('proyectoInput')?.value || '').trim().toUpperCase();
             const compSel = (document.getElementById('selectComponente')?.value || '').trim().toUpperCase();
             const compOtro = (document.getElementById('inputComponenteOtro')?.value || '').trim().toUpperCase();
-            const tarimaCompleta = compSel === '__TARIMA_COMPLETA__';
+            const variosComponentes = compSel === '__VARIOS_COMPONENTES__';
+            // Tarima completa y varios componentes listan tarimas agrupadas (todos sus componentes)
+            const tarimaCompleta = compSel === '__TARIMA_COMPLETA__' || variosComponentes;
             const componenteElegido = tarimaCompleta ? '' : (compSel === 'OTRO' ? compOtro : compSel);
             const proyBuscado = componenteElegido ? `${proyBase}-${componenteElegido}` : proyBase;
 
             tarimasDisponiblesSalida = [];
+            mostrarComponentesSalida(null);
             if (!proyBase) {
                 select.innerHTML = '<option value="">-- ESCRIBE PRIMERO EL NÚMERO DE PROYECTO ARRIBA --</option>';
                 if (aviso) aviso.innerHTML = '';
@@ -4614,6 +4648,7 @@ document.addEventListener('click', (e) => {
             //    Tarima completa: tarimas agrupadas (todos los componentes de una misma posición).
             const candidatas = tarimaCompleta
                 ? agruparInventarioPorTarima(listaInventarioGlobal).filter(t => (t.piezas || 0) > 0 &&
+                      (!variosComponentes || (t.componentes && t.componentes.length > 0)) &&
                       (String(t.proyecto_base || '').toUpperCase() === proyBase || String(t.proyecto || '').toUpperCase() === proyBase))
                 : (listaInventarioGlobal || []).filter(item => {
                       const pItem = String(item.proyecto || '').toUpperCase().trim();
@@ -4667,11 +4702,122 @@ document.addEventListener('click', (e) => {
             return { procedencia: 'OTRO RACK WIP', rack: u.rack, nivel: u.nivel || '1', lado: u.lado || 'IZQUIERDO', apilado: u.pos || '1' };
         }
 
+        // ===== SALIDA DE VARIOS COMPONENTES DE UNA TARIMA =====
+        // La tarima elegida trae sus componentes ({ nombre, piezas, proyecto }); el operador agrega
+        // renglones "componente + piezas" y no puede sacar más de lo que hay de cada uno.
+        let tarimaComponentesSalida = null;
+
+        function mostrarComponentesSalida(tarima) {
+            const bloque = document.getElementById('bloqueComponentesSalida');
+            const lista = document.getElementById('listaComponentesSalida');
+            if (!bloque || !lista) return;
+            tarimaComponentesSalida = tarima && tarima.componentes && tarima.componentes.length ? tarima : null;
+            lista.innerHTML = '';
+            bloque.style.display = tarimaComponentesSalida ? 'block' : 'none';
+            if (tarimaComponentesSalida) agregarFilaComponenteSalida();
+            actualizarTotalSalida();
+        }
+
+        function agregarFilaComponenteSalida() {
+            const lista = document.getElementById('listaComponentesSalida');
+            const tarima = tarimaComponentesSalida;
+            if (!lista || !tarima) return;
+
+            const fila = document.createElement('div');
+            fila.className = 'fila-componente-salida';
+            fila.style.cssText = 'display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px;';
+
+            const sel = document.createElement('select');
+            sel.className = 'comp-salida-select';
+            sel.style.cssText = 'flex: 2 1 160px; margin: 0;';
+            // Propone el primer componente que todavía no esté en otro renglón
+            const usados = Array.from(lista.querySelectorAll('.comp-salida-select')).map(s => s.value);
+            sel.innerHTML = '<option value="">-- COMPONENTE --</option>' + tarima.componentes.map(c =>
+                `<option value="${escaparHtmlEtiqueta(c.nombre)}">${escaparHtmlEtiqueta(c.nombre)} (disp. ${c.piezas} pzas)</option>`).join('');
+            const libre = tarima.componentes.find(c => !usados.includes(c.nombre));
+            sel.value = libre ? libre.nombre : '';
+
+            const pzas = document.createElement('input');
+            pzas.type = 'number';
+            pzas.className = 'comp-salida-piezas';
+            pzas.inputMode = 'numeric';
+            pzas.min = '1';
+            pzas.placeholder = 'PZAS';
+            pzas.style.cssText = 'flex: 1 1 80px; margin: 0;';
+            pzas.addEventListener('keydown', evitarEnterEnvio);
+
+            const fijarMax = () => {
+                const c = tarima.componentes.find(x => x.nombre === sel.value);
+                if (c) pzas.max = String(c.piezas); else pzas.removeAttribute('max');
+                actualizarTotalSalida();
+            };
+            sel.addEventListener('change', fijarMax);
+            pzas.addEventListener('input', actualizarTotalSalida);
+
+            const quitar = document.createElement('button');
+            quitar.type = 'button';
+            quitar.textContent = '✕';
+            quitar.title = 'Quitar componente';
+            quitar.style.cssText = 'flex: 0 0 auto; background: transparent; color: var(--danger); border: 1px solid var(--danger); border-radius: 8px; padding: 8px 12px; cursor: pointer; font-weight: 800;';
+            quitar.addEventListener('click', () => {
+                if (lista.children.length > 1) fila.remove();
+                else { sel.value = ''; pzas.value = ''; }
+                fijarMax();
+            });
+
+            fila.append(sel, pzas, quitar);
+            lista.appendChild(fila);
+            fijarMax();
+        }
+
+        // Regresa { lista: [{ componente, piezas }] } (renglones del mismo componente se suman) o { error }
+        function obtenerComponentesSalida(tarima) {
+            if (!tarima || !tarima.componentes || !tarima.componentes.length) {
+                return { error: 'Selecciona una tarima con componentes.' };
+            }
+            const filas = Array.from(document.querySelectorAll('#listaComponentesSalida .fila-componente-salida')).map(f => ({
+                componente: f.querySelector('.comp-salida-select').value,
+                piezas: parseInt(f.querySelector('.comp-salida-piezas').value, 10) || 0
+            })).filter(c => c.componente || c.piezas);
+            if (!filas.length) return { error: 'Agrega al menos un componente con las piezas que van a salir.' };
+            if (filas.some(c => !c.componente || c.piezas <= 0)) {
+                return { error: 'Cada renglón necesita componente y una cantidad de piezas mayor a 0.' };
+            }
+            const suma = {};
+            filas.forEach(c => { suma[c.componente] = (suma[c.componente] || 0) + c.piezas; });
+            for (const [nombre, pzas] of Object.entries(suma)) {
+                const disp = (tarima.componentes.find(c => c.nombre === nombre) || {}).piezas || 0;
+                if (pzas > disp) {
+                    return { error: `STOCK INSUFICIENTE:\n\nDe ${nombre} solo hay ${disp} piezas en esta tarima.\nNo es posible retirar ${pzas} piezas.` };
+                }
+            }
+            return { lista: Object.entries(suma).map(([componente, piezas]) => ({ componente, piezas })) };
+        }
+
+        function actualizarTotalSalida() {
+            const caja = document.getElementById('totalComponentesSalida');
+            if (!caja) return;
+            const tarima = tarimaComponentesSalida;
+            if (!tarima) { caja.textContent = ''; return; }
+            const filas = Array.from(document.querySelectorAll('#listaComponentesSalida .fila-componente-salida')).map(f => ({
+                componente: f.querySelector('.comp-salida-select').value,
+                piezas: parseInt(f.querySelector('.comp-salida-piezas').value, 10) || 0
+            }));
+            const suma = {};
+            filas.forEach(c => { if (c.componente) suma[c.componente] = (suma[c.componente] || 0) + c.piezas; });
+            const excedido = Object.entries(suma).find(([n, p]) => p > ((tarima.componentes.find(c => c.nombre === n) || {}).piezas || 0));
+            const total = filas.reduce((acc, c) => acc + c.piezas, 0);
+            caja.style.color = excedido ? 'var(--danger)' : 'var(--warning)';
+            caja.textContent = excedido
+                ? `De ${excedido[0]} solo hay ${(tarima.componentes.find(c => c.nombre === excedido[0]) || {}).piezas || 0} piezas en esta tarima.`
+                : (total ? `Total a retirar: ${total} pzas` : '');
+        }
+
         function seleccionarTarimaSalida(indexStr) {
             const aviso = document.getElementById('avisoTarimaSalida');
-            if (indexStr === '') { if (aviso) aviso.innerHTML = ''; return; }
-            const tarima = tarimasDisponiblesSalida[parseInt(indexStr, 10)];
-            if (!tarima) return;
+            const tarima = indexStr === '' ? null : tarimasDisponiblesSalida[parseInt(indexStr, 10)];
+            mostrarComponentesSalida(tarima && esSalidaVariosComponentes() ? tarima : null);
+            if (!tarima) { if (aviso) aviso.innerHTML = ''; return; }
 
             // Refleja la coordenada exacta en los campos de origen (ocultos en SALIDA)
             const o = origenSalidaDesdeTarima(tarima);

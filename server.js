@@ -567,6 +567,19 @@ app.post('/api/movimientos', (req, res) => {
     // SALIDA de tarima completa: trae un renglón por componente ({ proyecto: "BASE-COMPONENTE", piezas }).
     // Se guarda como N SALIDAS normales (una por componente) en un solo INSERT, sin tocar el esquema.
     let componentesSalida = null;
+    // SALIDA de varios componentes de una tarima: llega igual que en la ENTRADA
+    // ({ proyecto_base, componentes: [{ componente, piezas }] }) y se convierte al mismo formato.
+    // No se modifica tarima_componentes (es el detalle histórico de la ENTRADA): el inventario se
+    // recalcula con ENTRADAS - SALIDAS, así que cada SALIDA por componente resta solo de ese componente
+    // en esa coordenada; un componente en 0 deja de aparecer y, si todos quedan en 0, la tarima también.
+    if (tipoMov === 'SALIDA' && data.componentes !== undefined && data.componentes_salida === undefined) {
+        const base = String(data.proyecto_base || '').toUpperCase().trim();
+        if (!base) return res.status(400).json({ success: false, error: 'La salida de varios componentes necesita proyecto_base.' });
+        const { lista, error } = normalizarComponentes(data.componentes);
+        if (error) return res.status(400).json({ success: false, error });
+        if (!lista) return res.status(400).json({ success: false, error: 'componentes debe ser una lista.' });
+        data.componentes_salida = lista.map(c => ({ proyecto: `${base}-${c.componente}`, piezas: c.piezas }));
+    }
     if (tipoMov === 'SALIDA' && data.componentes_salida !== undefined) {
         const raw = data.componentes_salida;
         if (!Array.isArray(raw) || raw.length === 0 || raw.length > 20) {
