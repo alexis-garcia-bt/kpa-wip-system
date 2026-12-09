@@ -122,6 +122,35 @@ db.query(`
     else console.log(" [KPA BD]: Tabla 'tarima_componentes' verificada.");
 });
 
+// Registro de sugerencias de ubicación (KPA AI SLOTTING) para entrenar un futuro modelo.
+// Cada clic en "Sugerir Mejor Ubicación con IA" crea un renglón; al guardar el movimiento
+// se completa con la ubicación final elegida y si se aceptó (aceptada = NULL: nunca se guardó).
+db.query(`
+    CREATE TABLE IF NOT EXISTS sugerencias_ia_log (
+        id_sugerencia     INT AUTO_INCREMENT PRIMARY KEY,
+        id_proyecto       VARCHAR(100) NOT NULL,
+        cantidad          INT          NOT NULL DEFAULT 0,
+        operador          VARCHAR(100) NOT NULL DEFAULT 'NO IDENTIFICADO',
+        rack_sugerido     VARCHAR(20)  NOT NULL,
+        nivel_sugerido    VARCHAR(20)  NULL,
+        lado_sugerido     VARCHAR(20)  NULL,
+        ubicacion_sugerida VARCHAR(150) NOT NULL,
+        rack_final        VARCHAR(20)  NULL,
+        nivel_final       VARCHAR(20)  NULL,
+        lado_final        VARCHAR(40)  NULL,
+        ubicacion_final   VARCHAR(150) NULL,
+        aceptada          TINYINT(1)   NULL,
+        id_movimiento     INT          NULL,
+        creado_en         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        resuelto_en       DATETIME     NULL,
+        INDEX idx_sia_operador_rack (operador, rack_sugerido, aceptada),
+        INDEX idx_sia_proyecto (id_proyecto)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+`, (err) => {
+    if (err) console.log("Nota sugerencias_ia_log:", err.message);
+    else console.log(" [KPA BD]: Tabla 'sugerencias_ia_log' verificada.");
+});
+
 // Lee los componentes y los agrupa por id_movimiento. Si la tabla aún no existe, regresa {}.
 function cargarComponentesPorMovimiento(cb) {
     db.query("SELECT id_movimiento, componente, piezas FROM tarima_componentes ORDER BY id_componente ASC", (err, filas) => {
@@ -1256,6 +1285,100 @@ app.get('/api/sugerencias', (req, res) => {
     
     res.json(respuesta);
 });
+// =====================================================================
+// LOG DE SUGERENCIAS IA (datos para un futuro modelo de predicción)
+// Ninguna de estas rutas forma parte de guardar un movimiento: si fallan,
+// la ENTRADA/REUBICACIÓN sigue funcionando igual.
+// =====================================================================
+const RECHAZOS_PARA_EXCLUIR_RACK = 5; // "más de 5 veces" => a partir del 6º rechazo
+const textoCorto = (v, max) => (v === undefined || v === null || v === '') ? null : String(v).trim().toUpperCase().slice(0, max);
+const operadorSugerencia = (req, body) =>
+    textoCorto(body && body.operador, 100) || usuarioDeSolicitud(req).toUpperCase().slice(0, 100);
+
+// 1) Clic en "Sugerir": guarda lo que propuso la IA
+app.post('/api/sugerencias-ia/log', (req, res) => {
+    const b = req.body || {};
+    const proyecto = textoCorto(b.id_proyecto, 100);
+    const rack = textoCorto(b.rack_sugerido, 20);
+    if (!proyecto || !rack) return res.status(400).json({ success: false, error: 'Faltan id_proyecto o rack_sugerido' });
+    const nivel = textoCorto(b.nivel_sugerido, 20);
+    const lado = textoCorto(b.lado_sugerido, 20);
+    const ubicacion = textoCorto(b.ubicacion_sugerida, 150) || `RACK ${rack}${nivel ? ` | NIVEL ${nivel}` : ''}${lado ? ` | ${lado}` : ''}`;
+    const cantidad = Math.max(0, parseInt(b.cantidad, 10) || 0);
+    db.query(
+        `INSERT INTO sugerencias_ia_log (id_proyecto, cantidad, operador, rack_sugerido, nivel_sugerido, lado_sugerido, ubicacion_sugerida)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [proyecto, cantidad, operadorSugerencia(req, b), rack, nivel, lado, ubicacion],
+        (err, r) => {
+            if (err) {
+                console.error("Error al registrar sugerencia IA:", err.message);
+                return res.status(500).json({ success: false, error: err.message });
+            }
+            res.json({ success: true, id_sugerencia: r.insertId });
+        }
+    );
+});
+
+// 2) Al guardar el movimiento: ubicación final y si se aceptó la sugerencia.
+//    Aceptada = el operador dejó el mismo rack, nivel y lado que propuso la IA.
+app.put('/api/sugerencias-ia/log/:id', (req, res) => {
+    const id = parseInt(req.params.id, 10);
+    if (!id) return res.status(400).json({ success: false, error: 'id inválido' });
+    const b = req.body || {};
+    const rackF = textoCorto(b.rack_final, 20);
+    if (!rackF) return res.status(400).json({ success: false, error: 'Falta rack_final' });
+    const nivelF = textoCorto(b.nivel_final, 20);
+    const ladoF = textoCorto(b.lado_final, 40);
+    const ubicF = textoCorto(b.ubicacion_final, 150) || `${/^\d+$/.test(rackF) ? 'RACK ' : ''}${rackF}${nivelF ? ` | NIVEL ${nivelF}` : ''}${ladoF ? ` | ${ladoF}` : ''}`;
+    const idMov = parseInt(b.id_movimiento, 10) || null;
+
+    db.query("SELECT rack_sugerido, nivel_sugerido, lado_sugerido FROM sugerencias_ia_log WHERE id_sugerencia = ?", [id], (errSel, filas) => {
+        if (errSel) return res.status(500).json({ success: false, error: errSel.message });
+        if (!filas || !filas.length) return res.status(404).json({ success: false, error: 'Sugerencia no encontrada' });
+        const s = filas[0];
+        const igual = (a, c) => String(a || '').toUpperCase() === String(c || '').toUpperCase();
+        // "AMBOS (IZQ Y DER...)" cubre el lado sugerido, así que también cuenta como aceptada
+        const ladoCoincide = igual(s.lado_sugerido, ladoF) || (ladoF || '').startsWith('AMBOS');
+        const aceptada = igual(s.rack_sugerido, rackF) && igual(s.nivel_sugerido, nivelF) && ladoCoincide ? 1 : 0;
+        db.query(
+            `UPDATE sugerencias_ia_log
+                SET rack_final = ?, nivel_final = ?, lado_final = ?, ubicacion_final = ?, aceptada = ?, id_movimiento = ?, resuelto_en = NOW()
+              WHERE id_sugerencia = ?`,
+            [rackF, nivelF, ladoF, ubicF, aceptada, idMov, id],
+            (errUpd) => {
+                if (errUpd) return res.status(500).json({ success: false, error: errUpd.message });
+                res.json({ success: true, aceptada: !!aceptada });
+            }
+        );
+    });
+});
+
+// 3) Racks que este operador ya rechazó más de 5 veces (el rack sugerido no fue el que eligió).
+//    Si la tabla no existe o la BD falla, regresa lista vacía: la sugerencia funciona como antes.
+app.get('/api/sugerencias-ia/racks-rechazados', (req, res) => {
+    const operador = textoCorto(req.query.operador, 100);
+    if (!operador) return res.json({ operador: null, umbral: RECHAZOS_PARA_EXCLUIR_RACK, racks: [] });
+    db.query(
+        `SELECT rack_sugerido AS rack, COUNT(*) AS rechazos
+           FROM sugerencias_ia_log
+          WHERE operador = ? AND aceptada IS NOT NULL AND rack_final IS NOT NULL AND rack_final <> rack_sugerido
+          GROUP BY rack_sugerido
+         HAVING COUNT(*) > ?`,
+        [operador, RECHAZOS_PARA_EXCLUIR_RACK],
+        (err, filas) => {
+            if (err) {
+                console.log("Nota racks-rechazados:", err.message);
+                return res.json({ operador, umbral: RECHAZOS_PARA_EXCLUIR_RACK, racks: [] });
+            }
+            res.json({
+                operador,
+                umbral: RECHAZOS_PARA_EXCLUIR_RACK,
+                racks: (filas || []).map(f => ({ rack: String(f.rack), rechazos: Number(f.rechazos) }))
+            });
+        }
+    );
+});
+
 const PUERTO = process.env.PORT || 3000;
 app.listen(PUERTO, () => {
     console.log(` KPA BACKEND v11.0 CORRIENDO EN PUERTO: ${PUERTO}`);
