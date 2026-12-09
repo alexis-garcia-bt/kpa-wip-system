@@ -3106,11 +3106,11 @@ document.addEventListener('click', (e) => {
             const esPiso = selectDestinoVal === 'PISO';
             const esSinRacks = esLote6 || esPiso;
 
-            // ENTRADA a rack: la posición apilada (1-10) es obligatoria
+            // ENTRADA o REUBICACIÓN a rack: la posición apilada (1-10) es obligatoria
             const apiladoSel = document.getElementById('apiladoDestino');
-            const entradaARack = esEntrada && selectDestinoVal && !esSinRacks;
+            const entradaARack = (esEntrada || tipoMovimientoSeleccionado === 'REUBICACION') && selectDestinoVal && !esSinRacks;
             if (entradaARack && !(apiladoSel && apiladoSel.value)) {
-                alert('Selecciona la POSICIÓN APILADO (1-10). Es obligatoria para registrar una ENTRADA en rack.');
+                alert(`Selecciona la POSICIÓN APILADO (1-10). Es obligatoria para registrar una ${esEntrada ? 'ENTRADA' : 'REUBICACIÓN'} en rack.`);
                 if (apiladoSel) apiladoSel.focus();
                 return;
             }
@@ -3145,8 +3145,9 @@ document.addEventListener('click', (e) => {
                 const destinoSalidaTexto = esReubicacion
                     ? (esSinRacks ? selectDestinoVal : `Rack ${selectDestinoVal}, Nivel ${document.getElementById('nivelDestino')?.value || '1'}`)
                     : (document.getElementById('destinoSalidaSelect')?.value || 'BASURA / SCRAP');
+                // Si se reenvía tras aceptar el aviso de lado ocupado, no se vuelve a preguntar
                 const confirmar = esReubicacion
-                    ? confirm(` CONFIRMACIÓN DE REUBICACIÓN:\n\n¿Mover de ${ubicTxt}:\n${
+                    ? confirmarRackOcupadoPendiente || confirm(` CONFIRMACIÓN DE REUBICACIÓN:\n\n¿Mover de ${ubicTxt}:\n${
                         salidaVarios ? componentesVarios.map(c => `- ${c.piezas} pzas de ${c.componente}`).join('\n')
                         : salidaTarimaCompleta ? (tarimaSalidaSel.componentes && tarimaSalidaSel.componentes.length
                             ? tarimaSalidaSel.componentes.map(c => `- ${c.piezas} pzas de ${c.nombre}`).join('\n')
