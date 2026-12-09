@@ -25,6 +25,19 @@ const app = express();
 app.use(express.json());
 app.use(cors());
 
+// PWA: el manifest y el service worker se sirven desde la raíz con su tipo correcto.
+// El service worker nunca se guarda en caché HTTP para que las actualizaciones lleguen al instante.
+app.get('/manifest.json', (req, res) => {
+    res.type('application/manifest+json');
+    res.sendFile(__dirname + '/manifest.json');
+});
+app.get('/service-worker.js', (req, res) => {
+    res.type('application/javascript');
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.set('Service-Worker-Allowed', '/');
+    res.sendFile(__dirname + '/service-worker.js');
+});
+
 app.use(express.static(__dirname, { dotfiles: 'ignore' }));
 // Las credenciales se leen de variables de entorno (archivo .env en local, panel de Render en producción).
 const dbConfig = {
