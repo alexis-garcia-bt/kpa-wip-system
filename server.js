@@ -618,7 +618,9 @@ app.post('/api/movimientos', (req, res) => {
     // No se modifica tarima_componentes (es el detalle histórico de la ENTRADA): el inventario se
     // recalcula con ENTRADAS - SALIDAS, así que cada SALIDA por componente resta solo de ese componente
     // en esa coordenada; un componente en 0 deja de aparecer y, si todos quedan en 0, la tarima también.
-    if (tipoMov === 'SALIDA' && data.componentes !== undefined && data.componentes_salida === undefined) {
+    // SALIDA y REUBICACIÓN sacan piezas de una tarima: comparten validación de origen y componentes
+    const sacaDeTarima = tipoMov === 'SALIDA' || tipoMov === 'REUBICACION';
+    if (sacaDeTarima && data.componentes !== undefined && data.componentes_salida === undefined) {
         const base = String(data.proyecto_base || '').toUpperCase().trim();
         if (!base) return res.status(400).json({ success: false, error: 'La salida de varios componentes necesita proyecto_base.' });
         if (!Array.isArray(data.componentes) || data.componentes.length === 0 || data.componentes.length > 20) {
@@ -638,7 +640,7 @@ app.post('/api/movimientos', (req, res) => {
         }
         data.componentes_salida = Object.values(porProyecto);
     }
-    if (tipoMov === 'SALIDA' && data.componentes_salida !== undefined) {
+    if (sacaDeTarima && data.componentes_salida !== undefined) {
         const raw = data.componentes_salida;
         if (!Array.isArray(raw) || raw.length === 0 || raw.length > 20) {
             return res.status(400).json({ success: false, error: 'La salida de tarima completa debe traer entre 1 y 20 componentes.' });
@@ -692,7 +694,7 @@ app.post('/api/movimientos', (req, res) => {
             : (rackOrigenRaw !== 'N/A' && rackOrigenRaw !== '' && rackOrigenRaw !== 'PISO' && rackOrigenRaw !== 'LOTE 6');
 
         // SALIDA con la clave exacta de la tarima elegida: el origen sale de esa clave
-        const claveTarimaSalida = tipoMov === 'SALIDA' ? normalizarClaveTarima(data.clave_ubicacion) : '';
+        const claveTarimaSalida = sacaDeTarima ? normalizarClaveTarima(data.clave_ubicacion) : '';
         if (claveTarimaSalida) {
             const [rK, nK, lK, pK] = claveTarimaSalida.split('__');
             const r = rK.replace(/^RACK\s*/, '');
@@ -724,8 +726,9 @@ app.post('/api/movimientos', (req, res) => {
         let ladoDestinoFinal = data.lado_destino || data.ladoDestino || data.lado || 'IZQUIERDO';
         let posDestinoFinal = data.apilado || data.posicion || data.pos || '1';
 
-        // ENTRADA a rack: la posición apilada (1-10) es obligatoria, sin valor por defecto
-        const entradaARack = tipoMov === 'ENTRADA' && !['PISO', 'LOTE 6', 'N/A', ''].includes(rackDestinoRaw);
+        // ENTRADA o REUBICACIÓN a rack: la posición apilada (1-10) es obligatoria, sin valor por defecto,
+        // y la posición de destino se valida (ocupada / lado con otras tarimas)
+        const entradaARack = (tipoMov === 'ENTRADA' || tipoMov === 'REUBICACION') && !['PISO', 'LOTE 6', 'N/A', ''].includes(rackDestinoRaw);
         if (entradaARack) {
             const posTxt = String(data.apilado ?? data.posicion ?? data.pos ?? '').trim();
             const posNum = Number(posTxt);
@@ -733,7 +736,7 @@ app.post('/api/movimientos', (req, res) => {
                 return res.status(400).json({
                     success: false,
                     error: 'POSICION_REQUERIDA',
-                    detalle: 'La posición apilada (1-10) es obligatoria para una ENTRADA a rack.'
+                    detalle: `La posición apilada (1-10) es obligatoria para una ${tipoMov === 'REUBICACION' ? 'REUBICACIÓN' : 'ENTRADA'} a rack.`
                 });
             }
             posDestinoFinal = String(posNum);
@@ -772,7 +775,9 @@ app.post('/api/movimientos', (req, res) => {
         }
 
 
-        // ============ VALIDACIÓN DE UBICACIÓN (solo ENTRADA a rack) ============
+        // ============ VALIDACIÓN DE UBICACIÓN (ENTRADA y REUBICACIÓN a rack) ============
+        // En REUBICACIÓN, las piezas que se están moviendo se descuentan antes de revisar, para que
+        // la tarima no choque consigo misma (p. ej. al moverla de la posición 1 a la 2 del mismo lado).
         // 1) Bloqueo duro: si Rack + Nivel + Lado + Posición ya tiene una tarima con piezas -> 409 POSICION_OCUPADA.
         //    No se puede saltar con confirmar_rack_ocupado.
         // 2) Aviso suave (el de antes): si el lado tiene OTRAS tarimas en otras posiciones -> 409 RACK_OCUPADO,
@@ -789,7 +794,13 @@ app.post('/api/movimientos', (req, res) => {
                     console.error("Error validando ubicación:", err.message);
                     return res.status(500).json({ success: false, error: 'No se pudo verificar si la posición está libre. Intenta de nuevo.' });
                 }
-                const enLado = tarimasEnLado(calcularInventario(filas || [], compsPorMov), coord);
+                const inventarioActual = calcularInventario(filas || [], compsPorMov);
+                if (tipoMov === 'REUBICACION') {
+                    renglonesConClave().forEach(r => {
+                        if (inventarioActual[r.clave]) inventarioActual[r.clave].piezas -= r.piezas;
+                    });
+                }
+                const enLado = tarimasEnLado(inventarioActual, coord);
                 const enPosicion = enLado.filter(t => t.p === coord.p);
                 const ubicTxt = `Rack ${coord.r}, Nivel ${coord.n}, Lado ${coord.l}`;
 
@@ -849,8 +860,18 @@ app.post('/api/movimientos', (req, res) => {
         // La SALIDA descuenta EXACTAMENTE de la coordenada de origen (Rack + Nivel + Lado + Pos, o Lote 6 / Piso)
         // y del proyecto-componente indicado. Si en esa coordenada no hay ese material con piezas suficientes,
         // se rechaza en lugar de restar "del primero que encuentre".
+        // Clave de inventario del origen de un componente (la tarima elegida, o la que describe el texto)
+        const claveOrigenRenglon = (proy) => claveTarimaSalida
+            ? `${proy}__${claveTarimaSalida}`
+            : generarClaveUbicacion(proy, null, null, null, null, ubicacionOrigenVal);
+        const renglonesConClave = () => (componentesSalida
+            ? componentesSalida
+            : [{ proyecto: proyectoVal, piezas: parseInt(piezasVal, 10) || 0 }]
+        ).map(r => ({ ...r, clave: claveOrigenRenglon(r.proyecto) }));
+
+        // También para REUBICACIÓN: no se puede mover lo que no está en el origen (antes creaba piezas de la nada)
         const validarStockSalida = (cb) => {
-            if (tipoMov !== 'SALIDA') return cb();
+            if (!sacaDeTarima) return cb();
             if (!claveTarimaSalida && (rackOrigenRaw === 'N/A' || rackOrigenRaw === '')) {
                 return res.status(400).json({
                     success: false,
@@ -876,9 +897,7 @@ app.post('/api/movimientos', (req, res) => {
                 const inventario = calcularInventario(filas || [], compsPorMov);
                 const pedido = {};
                 renglones.forEach(r => {
-                    const clave = claveTarimaSalida
-                        ? `${r.proyecto}__${claveTarimaSalida}`
-                        : generarClaveUbicacion(r.proyecto, null, null, null, null, ubicacionOrigenVal);
+                    const clave = claveOrigenRenglon(r.proyecto);
                     const base = String(data.proyecto_base || '').toUpperCase().trim();
                     const nombre = r.componente || (base && r.proyecto.startsWith(`${base}-`) ? r.proyecto.slice(base.length + 1) : r.proyecto);
                     pedido[clave] = pedido[clave] || { proyecto: r.proyecto, componente: nombre, piezas: 0 };
