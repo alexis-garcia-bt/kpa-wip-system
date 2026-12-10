@@ -815,11 +815,65 @@ body { min-height: 100dvh; }
 #btnCerrarInstalar:hover { color: var(--text-main); }
 @media print { #pwaInstalar { display: none !important; } }
 
+/* ==========================================================
+   PANTALLA DE BIENVENIDA (SPLASH)
+   Solo visual: se pinta encima mientras la app carga datos por detrás.
+   Se retira sola a los 2.5 s y se elimina del DOM (no deja animaciones vivas).
+   ========================================================== */
+#splashKpa {
+    position: fixed; inset: 0; z-index: 100000;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+    padding: env(safe-area-inset-top, 0px) 24px env(safe-area-inset-bottom, 0px);
+    background: radial-gradient(ellipse at center, #0d2350 0%, var(--kpa-navy) 45%, var(--bg-base) 100%);
+    opacity: 1; transition: opacity 0.6s ease;
+}
+#splashKpa.saliendo { opacity: 0; pointer-events: none; }
+#splashKpa img {
+    width: min(58vw, 260px); height: auto; border-radius: 14px; /* el PNG tiene fondo blanco: se ve como tarjeta */
+    opacity: 0;
+    animation: splashEntrada 0.9s var(--ease) forwards, splashPulso 2s ease-in-out 0.9s infinite;
+}
+#splashKpa p {
+    margin: 0; color: var(--text-soft);
+    font-size: 14px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase;
+    opacity: 0; animation: splashEntrada 0.9s var(--ease) 0.35s forwards;
+}
+@keyframes splashEntrada {
+    from { opacity: 0; transform: translateY(10px) scale(0.96); }
+    to   { opacity: 1; transform: none; }
+}
+@keyframes splashPulso {
+    0%, 100% { filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.25)); }
+    50%      { filter: drop-shadow(0 0 22px rgba(56, 189, 248, 0.65)); }
+}
+@media (prefers-reduced-motion: reduce) {
+    #splashKpa img, #splashKpa p { animation: none; opacity: 1; }
+}
+@media print { #splashKpa { display: none !important; } }
+
     </style>
     <!-- LECTOR DE CÓDIGO DE BARRAS INDUSTRIAL -->
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
 </head>
 <body>
+    <!-- PANTALLA DE BIENVENIDA: no espera a nada; la carga de datos y el login corren en paralelo -->
+    <div id="splashKpa" role="status" aria-label="Cargando Sistema WIP">
+        <img src="logo-kpa.png?v=2" alt="KPA" onerror="this.style.display='none'">
+        <p>Cargando Sistema WIP...</p>
+    </div>
+    <script>
+        (function () {
+            var splash = document.getElementById('splashKpa');
+            var retirado = false;
+            function retirar() {
+                if (retirado) return; retirado = true;
+                splash.classList.add('saliendo');
+                setTimeout(function () { if (splash.parentNode) splash.parentNode.removeChild(splash); }, 700);
+            }
+            setTimeout(retirar, 2500);
+            splash.addEventListener('click', retirar); // Tocar la pantalla la cierra antes
+        })();
+    </script>
 
 
 
