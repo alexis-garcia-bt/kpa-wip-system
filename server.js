@@ -1483,11 +1483,17 @@ db.query(`
         cantidad       INT          NOT NULL,
         fecha_entrega  DATE         NOT NULL,
         estado         VARCHAR(20)  NOT NULL DEFAULT 'ACTIVO',
+        planta         VARCHAR(50)  NOT NULL DEFAULT 'N/A',
         INDEX idx_fc_estado_fecha (estado, fecha_entrega)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 `, (err) => {
-    if (err) console.log("Nota forecast_clientes:", err.message);
-    else console.log(" [KPA BD]: Tabla 'forecast_clientes' verificada.");
+    if (err) return console.log("Nota forecast_clientes:", err.message);
+    console.log(" [KPA BD]: Tabla 'forecast_clientes' verificada.");
+    // Tablas creadas antes de existir el campo Planta: se agrega la columna (opcional, 'N/A' por defecto)
+    db.query("ALTER TABLE forecast_clientes ADD COLUMN planta VARCHAR(50) NOT NULL DEFAULT 'N/A'", (errAlt) => {
+        if (errAlt && errAlt.code !== 'ER_DUP_FIELDNAME') console.log("Nota columna planta:", errAlt.message);
+        else if (!errAlt) console.log(" [KPA BD]: Columna 'planta' agregada a forecast_clientes.");
+    });
 });
 
 const ESTADOS_FORECAST = ['ACTIVO', 'ENTREGADO', 'CANCELADO'];
@@ -1515,6 +1521,10 @@ const limpiarForecast = (body, parcial) => {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(f) || isNaN(Date.parse(f))) return { error: 'Fecha de entrega no válida (AAAA-MM-DD)' };
         datos.fecha_entrega = f;
     }
+    // Planta / Destino (P1, P2, PISO...). Opcional: vacío = 'N/A'
+    if (!parcial || b.planta !== undefined) {
+        datos.planta = texto(b.planta).slice(0, 50) || 'N/A';
+    }
     if (b.estado !== undefined || !parcial) {
         const e = String(b.estado || 'ACTIVO').toUpperCase().trim();
         if (!ESTADOS_FORECAST.includes(e)) return { error: `Estado no válido. Usa: ${ESTADOS_FORECAST.join(', ')}` };
@@ -1526,7 +1536,7 @@ const limpiarForecast = (body, parcial) => {
 app.get('/api/forecast', soloAdmin, (req, res) => {
     const estado = String(req.query.estado || '').toUpperCase().trim();
     const params = [];
-    let sql = "SELECT id, cliente, proyecto, cantidad, DATE_FORMAT(fecha_entrega, '%Y-%m-%d') AS fecha_entrega, estado FROM forecast_clientes";
+    let sql = "SELECT id, cliente, proyecto, cantidad, DATE_FORMAT(fecha_entrega, '%Y-%m-%d') AS fecha_entrega, estado, planta FROM forecast_clientes";
     if (estado) {
         if (!ESTADOS_FORECAST.includes(estado)) return res.status(400).json({ error: 'Estado no válido' });
         sql += " WHERE estado = ?";
@@ -1543,8 +1553,8 @@ app.post('/api/forecast', soloAdmin, (req, res) => {
     const { datos, error } = limpiarForecast(req.body, false);
     if (error) return res.status(400).json({ error });
     db.query(
-        "INSERT INTO forecast_clientes (cliente, proyecto, cantidad, fecha_entrega, estado) VALUES (?, ?, ?, ?, ?)",
-        [datos.cliente, datos.proyecto, datos.cantidad, datos.fecha_entrega, datos.estado],
+        "INSERT INTO forecast_clientes (cliente, proyecto, cantidad, fecha_entrega, estado, planta) VALUES (?, ?, ?, ?, ?, ?)",
+        [datos.cliente, datos.proyecto, datos.cantidad, datos.fecha_entrega, datos.estado, datos.planta],
         (err, r) => {
             if (err) return res.status(500).json({ error: err.message });
             res.status(201).json({ success: true, id: r.insertId, ...datos });
@@ -1745,7 +1755,7 @@ function cargarRecetas(proyectos, cb) {
 
 // Requerimiento de todos los forecast ACTIVOS (pestaña Planeación y tarjeta del Inventario)
 app.get('/api/planeacion/requerimientos', soloAdmin, (req, res) => {
-    db.query("SELECT id, cliente, proyecto, cantidad, DATE_FORMAT(fecha_entrega, '%Y-%m-%d') AS fecha_entrega, estado FROM forecast_clientes WHERE estado = 'ACTIVO' ORDER BY fecha_entrega ASC, id ASC", (err, forecasts) => {
+    db.query("SELECT id, cliente, proyecto, cantidad, DATE_FORMAT(fecha_entrega, '%Y-%m-%d') AS fecha_entrega, estado, planta FROM forecast_clientes WHERE estado = 'ACTIVO' ORDER BY fecha_entrega ASC, id ASC", (err, forecasts) => {
         if (err) return res.status(500).json({ error: err.message });
         cargarRecetas([...new Set((forecasts || []).map(f => f.proyecto))], (errR, recetas) => {
             if (errR) return res.status(500).json({ error: errR.message });
