@@ -3245,9 +3245,6 @@ document.addEventListener('click', (e) => {
                         `\n\nComponentes válidos: ${receta.componentes.join(', ')}`);
                     return;
                 }
-                if (!receta.tiene_receta && !confirm(`AVISO: ${proyBase} no tiene receta en el Master de Ingeniería.\n\nLos componentes se eligieron a mano:\n${componentesTarima.map(c => `- ${c.componente}`).join('\n')}\n\n¿Están bien escritos y quieres continuar?`)) {
-                    return;
-                }
             }
 
             // SALIDA de varios componentes: lo capturado en la lista, validado contra lo que tiene la tarima
@@ -4901,13 +4898,10 @@ document.addEventListener('click', (e) => {
                     aviso.style.border = '1px solid var(--kpa-green)';
                     aviso.innerHTML = `Componentes de ${escaparHtmlEtiqueta(proy)} según el Master: ${receta.componentes.map(escaparHtmlEtiqueta).join(', ')}`;
                 } else {
-                    aviso.style.display = 'block';
-                    aviso.style.background = 'rgba(245, 158, 11, 0.12)';
-                    aviso.style.color = 'var(--warning)';
-                    aviso.style.border = '1px solid var(--warning)';
-                    aviso.innerHTML = receta.sin_conexion
-                        ? `No se pudo consultar la receta de ${escaparHtmlEtiqueta(proy)}. Elige el componente a mano y revísalo bien.`
-                        : `Alerta: ${escaparHtmlEtiqueta(proy)} no tiene receta en el Master de Ingeniería. Elige el componente a mano y revísalo bien antes de guardar.`;
+                    // Sin receta (o proyecto aún incompleto): sin aviso, el componente se elige a mano.
+                    // El servidor sigue validando contra el Master.
+                    aviso.style.display = 'none';
+                    aviso.innerHTML = '';
                 }
             }
 
