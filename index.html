@@ -1666,6 +1666,17 @@ body { min-height: 100dvh; }
                             <input type="date" id="forecastFecha" required onchange="programarVistaPreviaRequerimiento()">
                         </div>
                         <div class="form-group" style="margin-bottom: 0;">
+                            <label for="forecastPlanta">Planta / Destino:</label>
+                            <input type="text" id="forecastPlanta" list="listaPlantasForecast" placeholder="EJ. P1, P2, P3, P5, PISO" maxlength="50" oninput="this.value = this.value.toUpperCase()">
+                            <datalist id="listaPlantasForecast">
+                                <option value="P1"></option>
+                                <option value="P2"></option>
+                                <option value="P3"></option>
+                                <option value="P5"></option>
+                                <option value="PISO"></option>
+                            </datalist>
+                        </div>
+                        <div class="form-group" style="margin-bottom: 0;">
                             <label for="forecastEstado">Estado:</label>
                             <select id="forecastEstado">
                                 <option value="ACTIVO">ACTIVO</option>
@@ -1699,12 +1710,13 @@ body { min-height: 100dvh; }
                                 <th>Proyecto</th>
                                 <th>Cantidad</th>
                                 <th>Fecha de entrega</th>
+                                <th>Planta</th>
                                 <th>Estado</th>
                                 <th>Acciones</th>
                             </tr>
                         </thead>
                         <tbody id="tablaForecastBody">
-                            <tr><td colspan="7" style="text-align: center;">Cargando forecast...</td></tr>
+                            <tr><td colspan="8" style="text-align: center;">Cargando forecast...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -3937,7 +3949,7 @@ document.addEventListener('click', (e) => {
                 lista.innerHTML = activos.map(f => `
                     <div style="font-size: 14px; font-weight: 700; padding: 4px 0;">
                         Forecast Activo: ${escaparHtmlForecast(f.proyecto)} - ${Number(f.cantidad).toLocaleString('es-MX')} piezas para el ${escaparHtmlForecast(formatearFechaForecast(f.fecha_entrega))}
-                        <span style="font-weight: 500; color: var(--text-muted); font-size: 12px;">(${escaparHtmlForecast(f.cliente)})</span>
+                        <span style="font-weight: 500; color: var(--text-muted); font-size: 12px;">(${escaparHtmlForecast(f.cliente)}${f.planta && f.planta !== 'N/A' ? ` · ${escaparHtmlForecast(f.planta)}` : ''})</span>
                     </div>`).join('');
                 tarjeta.style.display = 'block';
                 try {
@@ -4020,7 +4032,7 @@ document.addEventListener('click', (e) => {
                     : (req.forecasts.some(f => !f.sin_receta) ? '<div style="font-size: 13px; font-weight: 700; color: var(--kpa-green); margin-bottom: 8px;">El inventario WIP cubre todos los forecast activos.</div>' : '');
                 desgloseEl.innerHTML = req.forecasts.length
                     ? req.forecasts.map(f => `<div style="padding: 10px 0; border-bottom: 1px solid var(--border-color);">
-                        <div style="font-weight: 700;">${textoDesglose(f)} <span style="font-weight: 500; color: var(--text-muted); font-size: 12px;">(${escaparHtmlForecast(f.cliente)} · entrega ${escaparHtmlForecast(formatearFechaForecast(f.fecha_entrega))} · semana ${f.semana ?? '?'})</span></div>
+                        <div style="font-weight: 700;">${textoDesglose(f)} <span style="font-weight: 500; color: var(--text-muted); font-size: 12px;">(${escaparHtmlForecast(f.cliente)}${f.planta && f.planta !== 'N/A' ? ` · ${escaparHtmlForecast(f.planta)}` : ''} · entrega ${escaparHtmlForecast(formatearFechaForecast(f.fecha_entrega))} · semana ${f.semana ?? '?'})</span></div>
                         ${tablaLineasRequerimiento(f, true)}</div>`).join('')
                     : '<span style="color: var(--text-muted);">No hay forecast activos.</span>';
             } catch (e) {
@@ -4068,12 +4080,12 @@ document.addEventListener('click', (e) => {
             cargarResumenRecetas();
             const tbody = document.getElementById('tablaForecastBody');
             if (!tbody || !esAdminActivo()) return;
-            tbody.innerHTML = '<tr><td colspan="7" style="text-align: center;">Cargando forecast...</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align: center;">Cargando forecast...</td></tr>';
             try {
                 listaForecastGlobal = await fetchForecast('/api/forecast');
                 if (!esAdminActivo()) return;
                 if (!listaForecastGlobal.length) {
-                    tbody.innerHTML = '<tr><td colspan="7" style="text-align: center;">Sin forecast registrado.</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="8" style="text-align: center;">Sin forecast registrado.</td></tr>';
                     return;
                 }
                 tbody.innerHTML = listaForecastGlobal.map(f => `
@@ -4083,6 +4095,7 @@ document.addEventListener('click', (e) => {
                         <td>${escaparHtmlForecast(f.proyecto)}</td>
                         <td>${Number(f.cantidad).toLocaleString('es-MX')}</td>
                         <td>${escaparHtmlForecast(formatearFechaForecast(f.fecha_entrega))}</td>
+                        <td>${escaparHtmlForecast(f.planta || 'N/A')}</td>
                         <td>
                             <select onchange="cambiarEstadoForecast(${f.id}, this.value)" style="padding: 6px 8px; font-size: 12px;">
                                 ${['ACTIVO', 'ENTREGADO', 'CANCELADO'].map(e => `<option value="${e}" ${e === f.estado ? 'selected' : ''}>${e}</option>`).join('')}
@@ -4091,7 +4104,7 @@ document.addEventListener('click', (e) => {
                         <td><button type="button" onclick="editarForecast(${f.id})" style="padding: 6px 12px; border-radius: 8px; font-weight: 700; cursor: pointer; background: var(--kpa-blue); color: #fff; border: none;">Editar</button></td>
                     </tr>`).join('');
             } catch (e) {
-                tbody.innerHTML = `<tr><td colspan="7" style="text-align: center;">${escaparHtmlForecast(e.message)}</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="8" style="text-align: center;">${escaparHtmlForecast(e.message)}</td></tr>`;
             }
         }
 
@@ -4113,6 +4126,7 @@ document.addEventListener('click', (e) => {
             document.getElementById('forecastCantidad').value = f.cantidad;
             document.getElementById('forecastFecha').value = f.fecha_entrega;
             document.getElementById('forecastEstado').value = f.estado;
+            document.getElementById('forecastPlanta').value = f.planta && f.planta !== 'N/A' ? f.planta : '';
             document.getElementById('btnGuardarForecast').textContent = 'Guardar cambios';
             document.getElementById('btnCancelarEdicionForecast').style.display = 'block';
             document.getElementById('formForecast').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -4129,7 +4143,8 @@ document.addEventListener('click', (e) => {
                 proyecto: document.getElementById('forecastProyecto').value.trim(),
                 cantidad: Number(document.getElementById('forecastCantidad').value),
                 fecha_entrega: document.getElementById('forecastFecha').value,
-                estado: document.getElementById('forecastEstado').value
+                estado: document.getElementById('forecastEstado').value,
+                planta: document.getElementById('forecastPlanta').value.trim()
             };
             status.style.color = 'var(--text-muted)';
             status.textContent = 'Guardando...';
