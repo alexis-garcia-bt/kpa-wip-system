@@ -1570,6 +1570,209 @@ app.put('/api/forecast/:id', soloAdmin, (req, res) => {
     );
 });
 
+// ======================================================================
+// RECETAS DE PROYECTOS (MASTER INGENIERÍA) + REQUERIMIENTO DEL FORECAST · SOLO ADMIN
+// ======================================================================
+// Importa la hoja EMPAQUE del Excel "MASTER INGENIERÍA DE PROYECTOS": por cada REFERENCIA
+// guarda qué COMPONENTES lleva una unidad del proyecto y cuántas piezas de cada uno.
+const { leerHojaXlsx } = require('./lectorXlsx');
+
+const HOJA_RECETAS = 'EMPAQUE';
+// Columna con las piezas de cada componente por unidad (contenedor) del proyecto.
+// BOM PZAS (X) = piezas por contenedor. PCS X DES (W) son piezas por lámina/desarrollo.
+const COLUMNA_CANTIDAD_RECETA = { encabezado: 'BOM PZAS', letra: 'X' };
+
+db.query(`
+    CREATE TABLE IF NOT EXISTS recetas_proyectos (
+        id                   INT AUTO_INCREMENT PRIMARY KEY,
+        proyecto             VARCHAR(100) NOT NULL,
+        componente           VARCHAR(60)  NOT NULL,
+        cantidad_por_unidad  INT          NOT NULL,
+        actualizado_en       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_receta (proyecto, componente)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+`, (err) => {
+    if (err) console.log("Nota recetas_proyectos:", err.message);
+    else console.log(" [KPA BD]: Tabla 'recetas_proyectos' verificada.");
+});
+
+const limpiarClave = (v, max) => String(v == null ? '' : v).replace(/['"]/g, '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, max);
+
+// Lee el Excel y agrupa por REFERENCIA. Si un componente se repite en la misma referencia, se suman.
+function extraerRecetas(buffer) {
+    const filas = leerHojaXlsx(buffer, HOJA_RECETAS);
+    // Ubica los encabezados por nombre (si alguien mueve columnas sigue funcionando); si no, usa E / T / X
+    const filaEnc = filas.find(f => Object.values(f.celdas).some(v => limpiarClave(v, 40) === 'REFERENCIA'));
+    const col = { referencia: 'E', componente: 'T', cantidad: COLUMNA_CANTIDAD_RECETA.letra };
+    if (filaEnc) {
+        for (const [letra, v] of Object.entries(filaEnc.celdas)) {
+            const t = limpiarClave(v, 40);
+            if (t === 'REFERENCIA') col.referencia = letra;
+            else if (t === 'COMPONENTE') col.componente = letra;
+            else if (t === COLUMNA_CANTIDAD_RECETA.encabezado) col.cantidad = letra;
+        }
+    }
+    const desde = filaEnc ? filaEnc.numero : 0;
+    const recetas = {};
+    const omitidas = [];
+    let filasLeidas = 0;
+    for (const f of filas) {
+        if (f.numero <= desde) continue;
+        const proyecto = limpiarClave(f.celdas[col.referencia], 100);
+        const componente = limpiarClave(f.celdas[col.componente], 60);
+        if (!proyecto && !componente) continue;
+        filasLeidas++;
+        const cantidad = Number(f.celdas[col.cantidad]);
+        if (!proyecto || !componente || !Number.isFinite(cantidad) || cantidad <= 0) {
+            omitidas.push({ fila: f.numero, proyecto, componente, motivo: !proyecto ? 'sin referencia' : !componente ? 'sin componente' : 'cantidad vacía o en 0' });
+            continue;
+        }
+        const r = (recetas[proyecto] = recetas[proyecto] || {});
+        r[componente] = (r[componente] || 0) + Math.round(cantidad);
+    }
+    return { recetas, omitidas, filasLeidas, columnas: col };
+}
+
+// Admin sube el .xlsx tal cual (cuerpo binario). Reemplaza todas las recetas en una transacción.
+app.post('/api/catalogo/importar', soloAdmin, express.raw({ type: () => true, limit: '15mb' }), (req, res) => {
+    if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Adjunta el archivo Excel (.xlsx)' });
+    let resultado;
+    try {
+        resultado = extraerRecetas(req.body);
+    } catch (e) {
+        return res.status(400).json({ error: e.message });
+    }
+    const valores = [];
+    for (const [proyecto, comps] of Object.entries(resultado.recetas)) {
+        for (const [componente, cantidad] of Object.entries(comps)) valores.push([proyecto, componente, cantidad]);
+    }
+    if (!valores.length) return res.status(400).json({ error: `No se encontraron recetas en la hoja ${HOJA_RECETAS}` });
+
+    db.getConnection((errCon, con) => {
+        if (errCon) return res.status(500).json({ error: errCon.message });
+        const fallar = (err) => con.rollback(() => { con.release(); res.status(500).json({ error: err.message }); });
+        con.beginTransaction((errTx) => {
+            if (errTx) { con.release(); return res.status(500).json({ error: errTx.message }); }
+            con.query("DELETE FROM recetas_proyectos", (errDel) => {
+                if (errDel) return fallar(errDel);
+                con.query("INSERT INTO recetas_proyectos (proyecto, componente, cantidad_por_unidad) VALUES ?", [valores], (errIns) => {
+                    if (errIns) return fallar(errIns);
+                    con.commit((errCom) => {
+                        if (errCom) return fallar(errCom);
+                        con.release();
+                        console.log(` [KPA Recetas]: ${valores.length} componentes de ${Object.keys(resultado.recetas).length} proyectos importados por ${req.adminNombre}.`);
+                        res.json({
+                            success: true,
+                            proyectos: Object.keys(resultado.recetas).length,
+                            componentes: valores.length,
+                            filas_leidas: resultado.filasLeidas,
+                            omitidas: resultado.omitidas.slice(0, 50),
+                            total_omitidas: resultado.omitidas.length,
+                            columnas: resultado.columnas
+                        });
+                    });
+                });
+            });
+        });
+    });
+});
+
+app.get('/api/recetas', soloAdmin, (req, res) => {
+    const proyecto = limpiarClave(req.query.proyecto, 100);
+    const sql = proyecto
+        ? "SELECT proyecto, componente, cantidad_por_unidad FROM recetas_proyectos WHERE proyecto = ? ORDER BY id"
+        : "SELECT proyecto, COUNT(*) AS componentes, MAX(actualizado_en) AS actualizado_en FROM recetas_proyectos GROUP BY proyecto ORDER BY proyecto";
+    db.query(sql, proyecto ? [proyecto] : [], (err, filas) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json(filas || []);
+    });
+});
+
+// Semana ISO (la que se usa en planta: "semana 50")
+const semanaIso = (fechaIso) => {
+    const d = new Date(`${String(fechaIso).slice(0, 10)}T00:00:00Z`);
+    if (isNaN(d)) return null;
+    const dia = d.getUTCDay() || 7;
+    d.setUTCDate(d.getUTCDate() + 4 - dia);
+    const inicio = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+    return Math.ceil(((d - inicio) / 86400000 + 1) / 7);
+};
+
+// Piezas en inventario WIP (racks, Lote 6 y piso) por "PROYECTO-COMPONENTE", mismo cálculo que /api/materiales
+function existenciasWip(cb) {
+    cargarComponentesPorMovimiento((compsPorMov) => db.query("SELECT * FROM movimientos ORDER BY fecha_hora ASC, 1 ASC", (err, filas) => {
+        if (err) return cb(err);
+        const stock = {};
+        Object.values(calcularInventario(filas || [], compsPorMov)).forEach(item => {
+            if (item.piezas > 0) stock[item.proyecto] = (stock[item.proyecto] || 0) + item.piezas;
+        });
+        cb(null, stock);
+    }));
+}
+
+// Desglose de cada forecast y faltantes. El inventario se reparte entre los forecast ACTIVOS
+// por fecha de entrega (el más próximo primero), así dos forecast no cuentan las mismas piezas.
+function calcularRequerimientos(forecasts, recetasPorProyecto, stock) {
+    const restante = { ...stock };
+    const alertas = [];
+    const detalle = forecasts.map(f => {
+        const receta = recetasPorProyecto[f.proyecto] || [];
+        const semana = semanaIso(f.fecha_entrega);
+        const lineas = receta.map(r => {
+            const clave = `${f.proyecto}-${r.componente}`;
+            const necesario = f.cantidad * r.cantidad_por_unidad;
+            const existencia = stock[clave] || 0;
+            const asignado = Math.min(restante[clave] || 0, necesario);
+            restante[clave] = (restante[clave] || 0) - asignado;
+            const faltante = necesario - asignado;
+            if (faltante > 0) alertas.push({ id_forecast: f.id, proyecto: f.proyecto, componente: r.componente, faltante, necesario, semana, fecha_entrega: f.fecha_entrega });
+            return { componente: r.componente, por_unidad: r.cantidad_por_unidad, necesario, existencia, asignado, faltante };
+        });
+        return { ...f, semana, sin_receta: receta.length === 0, lineas };
+    });
+    return { forecasts: detalle, alertas };
+}
+
+function cargarRecetas(proyectos, cb) {
+    if (!proyectos.length) return cb(null, {});
+    db.query("SELECT proyecto, componente, cantidad_por_unidad FROM recetas_proyectos WHERE proyecto IN (?) ORDER BY id", [proyectos], (err, filas) => {
+        if (err) return cb(err);
+        const mapa = {};
+        (filas || []).forEach(r => (mapa[r.proyecto] = mapa[r.proyecto] || []).push(r));
+        cb(null, mapa);
+    });
+}
+
+// Requerimiento de todos los forecast ACTIVOS (pestaña Planeación y tarjeta del Inventario)
+app.get('/api/planeacion/requerimientos', soloAdmin, (req, res) => {
+    db.query("SELECT id, cliente, proyecto, cantidad, DATE_FORMAT(fecha_entrega, '%Y-%m-%d') AS fecha_entrega, estado FROM forecast_clientes WHERE estado = 'ACTIVO' ORDER BY fecha_entrega ASC, id ASC", (err, forecasts) => {
+        if (err) return res.status(500).json({ error: err.message });
+        cargarRecetas([...new Set((forecasts || []).map(f => f.proyecto))], (errR, recetas) => {
+            if (errR) return res.status(500).json({ error: errR.message });
+            existenciasWip((errS, stock) => {
+                if (errS) return res.status(500).json({ error: errS.message });
+                res.json(calcularRequerimientos(forecasts || [], recetas, stock));
+            });
+        });
+    });
+});
+
+// Vista previa mientras se captura un forecast (no guarda nada)
+app.get('/api/planeacion/calcular', soloAdmin, (req, res) => {
+    const proyecto = limpiarClave(req.query.proyecto, 120);
+    const cantidad = Number(req.query.cantidad);
+    if (!proyecto || !Number.isInteger(cantidad) || cantidad <= 0) return res.status(400).json({ error: 'Indica proyecto y cantidad' });
+    cargarRecetas([proyecto], (errR, recetas) => {
+        if (errR) return res.status(500).json({ error: errR.message });
+        existenciasWip((errS, stock) => {
+            if (errS) return res.status(500).json({ error: errS.message });
+            const fecha = String(req.query.fecha_entrega || '').slice(0, 10);
+            const { forecasts } = calcularRequerimientos([{ id: null, proyecto, cantidad, fecha_entrega: fecha }], recetas, stock);
+            res.json(forecasts[0]);
+        });
+    });
+});
+
 const PUERTO = process.env.PORT || 3000;
 app.listen(PUERTO, () => {
     console.log(` KPA BACKEND v11.0 CORRIENDO EN PUERTO: ${PUERTO}`);

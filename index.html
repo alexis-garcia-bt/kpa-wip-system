@@ -1161,6 +1161,7 @@ body { min-height: 100dvh; }
             <div id="tarjetaForecastActivo" class="card" style="display: none; border-left: 4px solid var(--kpa-blue); padding: 16px 20px;">
                 <div style="font-size: 11px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px;">Planeación · Solo administradores</div>
                 <div id="listaForecastActivo"></div>
+                <div id="alertasForecastInventario"></div>
             </div>
             <div class="card">
                 <h2>
@@ -1580,6 +1581,17 @@ body { min-height: 100dvh; }
                     <span>Planeación · Forecast de Clientes</span>
                     <span style="font-size: 11px; color: var(--kpa-green); background: rgba(16, 185, 129, 0.15); padding: 4px 10px; border-radius: 20px;">Confidencial · Solo Admin</span>
                 </h2>
+                <!-- RECETAS: MASTER INGENIERÍA DE PROYECTOS (hoja EMPAQUE) -->
+                <div style="margin-bottom: 22px; padding: 14px 16px; border: 1px dashed var(--border-color); border-radius: 12px;">
+                    <div style="font-weight: 800; font-size: 13px; margin-bottom: 6px;">Recetas de proyectos (Master Ingeniería)</div>
+                    <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">Sube el Excel "MASTER INGENIERÍA DE PROYECTOS". Se lee la hoja EMPAQUE: REFERENCIA, COMPONENTE y BOM PZAS (piezas por contenedor). Reemplaza las recetas anteriores. <span id="resumenRecetas"></span></div>
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+                        <input type="file" id="archivoRecetas" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="flex: 1; min-width: 220px;">
+                        <button type="button" id="btnImportarRecetas" onclick="importarRecetas()" style="padding: 12px 18px; border-radius: 10px; font-weight: 800; background: var(--kpa-blue); color: #fff; border: none; cursor: pointer;">Importar recetas</button>
+                    </div>
+                    <div id="statusRecetas" style="margin-top: 10px; font-size: 13px; font-weight: 700;"></div>
+                </div>
+
                 <form id="formForecast" onsubmit="guardarForecast(event)" style="margin-bottom: 25px; border-bottom: 1px solid var(--border-color); padding-bottom: 20px;">
                     <input type="hidden" id="forecastIdEdicion" value="">
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 15px;">
@@ -1589,15 +1601,15 @@ body { min-height: 100dvh; }
                         </div>
                         <div class="form-group" style="margin-bottom: 0;">
                             <label for="forecastProyecto">Proyecto:</label>
-                            <input type="text" id="forecastProyecto" placeholder="EJ. PROYECTO" required maxlength="120" oninput="this.value = this.value.toUpperCase()">
+                            <input type="text" id="forecastProyecto" placeholder="EJ. EXP00276" required maxlength="120" oninput="this.value = this.value.toUpperCase(); programarVistaPreviaRequerimiento()">
                         </div>
                         <div class="form-group" style="margin-bottom: 0;">
                             <label for="forecastCantidad">Cantidad (piezas):</label>
-                            <input type="number" id="forecastCantidad" min="1" step="1" required>
+                            <input type="number" id="forecastCantidad" min="1" step="1" required oninput="programarVistaPreviaRequerimiento()">
                         </div>
                         <div class="form-group" style="margin-bottom: 0;">
                             <label for="forecastFecha">Fecha de entrega:</label>
-                            <input type="date" id="forecastFecha" required>
+                            <input type="date" id="forecastFecha" required onchange="programarVistaPreviaRequerimiento()">
                         </div>
                         <div class="form-group" style="margin-bottom: 0;">
                             <label for="forecastEstado">Estado:</label>
@@ -1613,7 +1625,16 @@ body { min-height: 100dvh; }
                         <button type="button" id="btnCancelarEdicionForecast" onclick="limpiarFormForecast()" style="display: none; padding: 14px 20px; border-radius: 10px; font-weight: 800; background: var(--bg-card); color: var(--text-muted); border: 1px solid var(--border-color); cursor: pointer;">Cancelar edición</button>
                     </div>
                     <div id="statusForecast" style="margin-top: 12px; font-weight: bold; text-align: center;"></div>
+                    <div id="previewRequerimiento" style="display: none; margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: rgba(37, 99, 235, 0.10); font-size: 13px; line-height: 1.5;"></div>
                 </form>
+
+                <!-- REQUERIMIENTO DE LOS FORECAST ACTIVOS CONTRA EL INVENTARIO WIP -->
+                <div style="margin-bottom: 22px;">
+                    <div style="font-weight: 800; font-size: 14px; margin-bottom: 4px;">Requerimiento de componentes</div>
+                    <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">Forecast ACTIVOS contra el inventario WIP (racks, Lote 6 y piso). Las piezas se apartan primero para la fecha de entrega más próxima.</div>
+                    <div id="alertasRequerimiento"></div>
+                    <div id="desgloseRequerimiento" style="font-size: 13px; line-height: 1.6;"></div>
+                </div>
 
                 <div class="table-wrap">
                     <table>
@@ -3808,6 +3829,10 @@ document.addEventListener('click', (e) => {
             if (lista) lista.innerHTML = '';
             const tbody = document.getElementById('tablaForecastBody');
             if (tbody) tbody.innerHTML = '';
+            ['alertasForecastInventario', 'alertasRequerimiento', 'desgloseRequerimiento', 'previewRequerimiento', 'statusRecetas', 'resumenRecetas'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.innerHTML = '';
+            });
             const tab = document.getElementById('tab-planeacion');
             if (tab && tab.classList.contains('active')) cambiarPestana('operacion', document.querySelector('.nav-tabs .tab-btn'));
         }
@@ -3861,13 +3886,132 @@ document.addEventListener('click', (e) => {
                         <span style="font-weight: 500; color: var(--text-muted); font-size: 12px;">(${escaparHtmlForecast(f.cliente)})</span>
                     </div>`).join('');
                 tarjeta.style.display = 'block';
+                try {
+                    const req = await fetchForecast('/api/planeacion/requerimientos');
+                    if (!esAdminActivo()) return;
+                    document.getElementById('alertasForecastInventario').innerHTML = htmlAlertasFaltantes(req.alertas, 5);
+                } catch (_) { /* sin recetas o sin inventario: solo se muestra el forecast */ }
             } catch (e) {
                 lista.innerHTML = `<div style="font-size: 13px; color: var(--text-muted);">${escaparHtmlForecast(e.message)}</div>`;
                 tarjeta.style.display = 'block';
             }
         }
 
+        // ---------- Recetas y requerimiento ----------
+        const fmtPzas = (n) => Number(n || 0).toLocaleString('es-MX');
+
+        function htmlAlertasFaltantes(alertas, max) {
+            if (!alertas || !alertas.length) return '';
+            const lista = max ? alertas.slice(0, max) : alertas;
+            const extra = max && alertas.length > max ? `<div style="font-size: 12px; color: var(--text-muted);">y ${alertas.length - max} faltantes más en la pestaña Planeación.</div>` : '';
+            return `<div style="margin: 8px 0 10px; padding: 10px 12px; border-radius: 10px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.45);">
+                ${lista.map(a => `<div style="font-size: 13px; font-weight: 700; color: #f87171; padding: 2px 0;">Alerta: Faltan ${fmtPzas(a.faltante)} piezas de ${escaparHtmlForecast(a.componente)} (${escaparHtmlForecast(a.proyecto)}) para cumplir con el forecast de la semana ${a.semana ?? '?'}</div>`).join('')}
+                ${extra}</div>`;
+        }
+
+        function textoDesglose(f) {
+            if (f.sin_receta) return `<span style="color: var(--text-muted);">${escaparHtmlForecast(f.proyecto)} no tiene receta importada. Revisa que la referencia sea igual a la del Master Ingeniería.</span>`;
+            const partes = f.lineas.map(l => `${fmtPzas(l.necesario)} ${escaparHtmlForecast(l.componente)}`);
+            return `Para ${fmtPzas(f.cantidad)} unidades del ${escaparHtmlForecast(f.proyecto)}, necesitas: ${partes.join(', ')}.`;
+        }
+
+        function tablaLineasRequerimiento(f, columnaAsignado) {
+            if (f.sin_receta || !f.lineas.length) return '';
+            return `<div class="table-wrap" style="margin-top: 6px;"><table>
+                <thead><tr><th>Componente</th><th>Por unidad</th><th>Necesario</th><th>En WIP</th>${columnaAsignado ? '<th>Apartado</th>' : ''}<th>Faltan</th></tr></thead>
+                <tbody>${f.lineas.map(l => `<tr>
+                    <td>${escaparHtmlForecast(l.componente)}</td>
+                    <td>${fmtPzas(l.por_unidad)}</td>
+                    <td>${fmtPzas(l.necesario)}</td>
+                    <td>${fmtPzas(l.existencia)}</td>
+                    ${columnaAsignado ? `<td>${fmtPzas(l.asignado)}</td>` : ''}
+                    <td style="font-weight: 800; color: ${l.faltante > 0 ? '#f87171' : 'var(--kpa-green)'};">${l.faltante > 0 ? fmtPzas(l.faltante) : 'Cubierto'}</td>
+                </tr>`).join('')}</tbody></table></div>`;
+        }
+
+        let temporizadorVistaPrevia = null;
+        function programarVistaPreviaRequerimiento() {
+            clearTimeout(temporizadorVistaPrevia);
+            temporizadorVistaPrevia = setTimeout(vistaPreviaRequerimiento, 400);
+        }
+
+        async function vistaPreviaRequerimiento() {
+            const caja = document.getElementById('previewRequerimiento');
+            if (!caja || !esAdminActivo()) return;
+            const proyecto = document.getElementById('forecastProyecto').value.trim();
+            const cantidad = Number(document.getElementById('forecastCantidad').value);
+            const fecha = document.getElementById('forecastFecha').value;
+            if (!proyecto || !Number.isInteger(cantidad) || cantidad <= 0) { caja.style.display = 'none'; caja.innerHTML = ''; return; }
+            try {
+                const f = await fetchForecast(`/api/planeacion/calcular?proyecto=${encodeURIComponent(proyecto)}&cantidad=${cantidad}&fecha_entrega=${encodeURIComponent(fecha)}`);
+                if (document.getElementById('forecastProyecto').value.trim() !== proyecto) return;
+                caja.innerHTML = `<div style="font-weight: 700;">${textoDesglose(f)}</div>${tablaLineasRequerimiento(f, false)}`;
+                caja.style.display = 'block';
+            } catch (e) {
+                caja.innerHTML = escaparHtmlForecast(e.message);
+                caja.style.display = 'block';
+            }
+        }
+
+        async function cargarRequerimientos() {
+            const alertasEl = document.getElementById('alertasRequerimiento');
+            const desgloseEl = document.getElementById('desgloseRequerimiento');
+            if (!alertasEl || !desgloseEl || !esAdminActivo()) return;
+            desgloseEl.innerHTML = '<span style="color: var(--text-muted);">Calculando requerimiento...</span>';
+            try {
+                const req = await fetchForecast('/api/planeacion/requerimientos');
+                if (!esAdminActivo()) return;
+                alertasEl.innerHTML = req.alertas.length
+                    ? htmlAlertasFaltantes(req.alertas)
+                    : (req.forecasts.some(f => !f.sin_receta) ? '<div style="font-size: 13px; font-weight: 700; color: var(--kpa-green); margin-bottom: 8px;">El inventario WIP cubre todos los forecast activos.</div>' : '');
+                desgloseEl.innerHTML = req.forecasts.length
+                    ? req.forecasts.map(f => `<div style="padding: 10px 0; border-bottom: 1px solid var(--border-color);">
+                        <div style="font-weight: 700;">${textoDesglose(f)} <span style="font-weight: 500; color: var(--text-muted); font-size: 12px;">(${escaparHtmlForecast(f.cliente)} · entrega ${escaparHtmlForecast(formatearFechaForecast(f.fecha_entrega))} · semana ${f.semana ?? '?'})</span></div>
+                        ${tablaLineasRequerimiento(f, true)}</div>`).join('')
+                    : '<span style="color: var(--text-muted);">No hay forecast activos.</span>';
+            } catch (e) {
+                alertasEl.innerHTML = '';
+                desgloseEl.innerHTML = `<span style="color: var(--text-muted);">${escaparHtmlForecast(e.message)}</span>`;
+            }
+        }
+
+        async function cargarResumenRecetas() {
+            const el = document.getElementById('resumenRecetas');
+            if (!el || !esAdminActivo()) return;
+            try {
+                const lista = await fetchForecast('/api/recetas');
+                el.textContent = lista.length ? `Hay ${lista.length} proyectos con receta.` : 'Aún no hay recetas importadas.';
+            } catch (_) { el.textContent = ''; }
+        }
+
+        async function importarRecetas() {
+            const status = document.getElementById('statusRecetas');
+            const archivo = document.getElementById('archivoRecetas').files[0];
+            if (!esAdminActivo()) { status.textContent = 'Acceso restringido a administradores.'; return; }
+            if (!archivo) { status.style.color = '#f87171'; status.textContent = 'Selecciona el archivo Excel (.xlsx).'; return; }
+            const btn = document.getElementById('btnImportarRecetas');
+            btn.disabled = true;
+            status.style.color = 'var(--text-muted)';
+            status.textContent = 'Importando recetas...';
+            try {
+                const r = await fetchForecast('/api/catalogo/importar', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: archivo });
+                status.style.color = 'var(--kpa-green)';
+                status.textContent = `Listo: ${r.proyectos} proyectos y ${r.componentes} componentes importados.` + (r.total_omitidas ? ` Se omitieron ${r.total_omitidas} filas sin referencia, componente o cantidad.` : '');
+                document.getElementById('archivoRecetas').value = '';
+                cargarResumenRecetas();
+                cargarRequerimientos();
+                vistaPreviaRequerimiento();
+            } catch (e) {
+                status.style.color = '#f87171';
+                status.textContent = e.message;
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
         async function cargarForecast() {
+            cargarRequerimientos();
+            cargarResumenRecetas();
             const tbody = document.getElementById('tablaForecastBody');
             if (!tbody || !esAdminActivo()) return;
             tbody.innerHTML = '<tr><td colspan="7" style="text-align: center;">Cargando forecast...</td></tr>';
@@ -3902,6 +4046,8 @@ document.addEventListener('click', (e) => {
             document.getElementById('forecastIdEdicion').value = '';
             document.getElementById('btnGuardarForecast').textContent = '+ Registrar Forecast';
             document.getElementById('btnCancelarEdicionForecast').style.display = 'none';
+            const caja = document.getElementById('previewRequerimiento');
+            if (caja) { caja.style.display = 'none'; caja.innerHTML = ''; }
         }
 
         function editarForecast(id) {
@@ -3916,6 +4062,7 @@ document.addEventListener('click', (e) => {
             document.getElementById('btnGuardarForecast').textContent = 'Guardar cambios';
             document.getElementById('btnCancelarEdicionForecast').style.display = 'block';
             document.getElementById('formForecast').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            vistaPreviaRequerimiento();
         }
 
         async function guardarForecast(e) {
