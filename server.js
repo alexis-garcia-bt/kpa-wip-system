@@ -1398,6 +1398,178 @@ app.get('/api/sugerencias-ia/racks-rechazados', (req, res) => {
     );
 });
 
+// ======================================================================
+// SESIÓN FIRMADA + MÓDULO DE FORECAST (CONFIDENCIAL: SOLO ADMIN)
+// ======================================================================
+// El login del frontend valida el PIN en el navegador; para que el Forecast no dependa
+// solo de ocultar la pestaña, al entrar un ADMIN se pide aquí un token firmado (HMAC).
+// El servidor revisa el PIN contra la tabla operadores y firma el rol que tiene en la BD.
+// Las rutas /api/forecast exigen ese token y vuelven a confirmar en la BD que siga siendo ADMIN.
+const crypto = require('crypto');
+const SECRETO_SESION = process.env.SESSION_SECRET
+    || (process.env.DB_PASSWORD ? crypto.createHash('sha256').update('kpa-sesion:' + process.env.DB_PASSWORD).digest('hex') : null)
+    || crypto.randomBytes(32).toString('hex');
+const DURACION_TOKEN_MS = 30 * 24 * 60 * 60 * 1000; // 30 días (sesión recordada en el celular)
+
+const firmarToken = (datos) => {
+    const cuerpo = Buffer.from(JSON.stringify(datos)).toString('base64url');
+    const firma = crypto.createHmac('sha256', SECRETO_SESION).update(cuerpo).digest('base64url');
+    return `${cuerpo}.${firma}`;
+};
+
+const leerToken = (token) => {
+    if (!token || typeof token !== 'string' || token.indexOf('.') < 0) return null;
+    const [cuerpo, firma] = token.split('.');
+    const esperada = crypto.createHmac('sha256', SECRETO_SESION).update(cuerpo).digest('base64url');
+    const a = Buffer.from(String(firma || ''));
+    const b = Buffer.from(esperada);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    try {
+        const datos = JSON.parse(Buffer.from(cuerpo, 'base64url').toString('utf8'));
+        if (!datos || !datos.exp || Date.now() > datos.exp) return null;
+        return datos;
+    } catch { return null; }
+};
+
+const buscarOperadorPorNombre = (nombre, cb) => {
+    db.query("SELECT * FROM operadores WHERE UPPER(TRIM(nombre)) = ? LIMIT 1", [nombre], (err, filas) => {
+        if (err) return cb(err, null);
+        cb(null, filas && filas[0] ? filas[0] : null);
+    });
+};
+
+// Mismas reglas que el login del frontend: PIN de la BD (o apellido si no tiene PIN);
+// el administrador principal conserva además su clave fija.
+app.post('/api/sesion', (req, res) => {
+    if (!db || !estaConectado) return res.status(503).json({ error: 'Base de datos no conectada' });
+    const nombre = normalizarNombre(req.body && req.body.nombre);
+    const pin = String((req.body && req.body.pin) || '').trim().toUpperCase();
+    if (!nombre || !pin) return res.status(400).json({ error: 'Faltan nombre o PIN' });
+
+    buscarOperadorPorNombre(nombre, (err, op) => {
+        if (err) return res.status(500).json({ error: 'Error al validar la sesión' });
+        if (!op) return res.status(401).json({ error: 'Credenciales inválidas' });
+        const pinBD = String(op.pin || op.password || '').trim().toUpperCase();
+        const pinValido = pinBD || nombre.split(' ').pop();
+        const ok = pin === pinValido || (nombre.includes('ALEXIS GARCIA') && pin === '1397');
+        if (!ok) return res.status(401).json({ error: 'Credenciales inválidas' });
+        const rol = String(op.rol || op.tipo || '').toUpperCase().trim();
+        const token = firmarToken({ nombre, rol, exp: Date.now() + DURACION_TOKEN_MS });
+        res.json({ token, rol });
+    });
+});
+
+// Middleware: solo ADMIN (token válido + rol ADMIN vigente en la BD)
+const soloAdmin = (req, res, next) => {
+    const auth = req.get('Authorization') || '';
+    const datos = leerToken(auth.startsWith('Bearer ') ? auth.slice(7).trim() : '');
+    if (!datos) return res.status(401).json({ error: 'Sesión no válida. Vuelve a iniciar sesión como administrador.' });
+    if (datos.rol !== 'ADMIN') return res.status(403).json({ error: 'Acceso restringido a administradores.' });
+    if (!db || !estaConectado) return res.status(503).json({ error: 'Base de datos no conectada' });
+    buscarOperadorPorNombre(datos.nombre, (err, op) => {
+        if (err) return res.status(500).json({ error: 'Error al validar el rol' });
+        const rolActual = op ? String(op.rol || op.tipo || '').toUpperCase().trim() : '';
+        if (rolActual !== 'ADMIN') return res.status(403).json({ error: 'Acceso restringido a administradores.' });
+        req.adminNombre = datos.nombre;
+        next();
+    });
+};
+
+db.query(`
+    CREATE TABLE IF NOT EXISTS forecast_clientes (
+        id             INT AUTO_INCREMENT PRIMARY KEY,
+        cliente        VARCHAR(120) NOT NULL,
+        proyecto       VARCHAR(120) NOT NULL,
+        cantidad       INT          NOT NULL,
+        fecha_entrega  DATE         NOT NULL,
+        estado         VARCHAR(20)  NOT NULL DEFAULT 'ACTIVO',
+        INDEX idx_fc_estado_fecha (estado, fecha_entrega)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+`, (err) => {
+    if (err) console.log("Nota forecast_clientes:", err.message);
+    else console.log(" [KPA BD]: Tabla 'forecast_clientes' verificada.");
+});
+
+const ESTADOS_FORECAST = ['ACTIVO', 'ENTREGADO', 'CANCELADO'];
+
+// Valida y limpia los campos del forecast. parcial=true (PUT) permite mandar solo algunos.
+const limpiarForecast = (body, parcial) => {
+    const b = body || {};
+    const datos = {};
+    const texto = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 120);
+    if (!parcial || b.cliente !== undefined) {
+        datos.cliente = texto(b.cliente);
+        if (!datos.cliente) return { error: 'El cliente es obligatorio' };
+    }
+    if (!parcial || b.proyecto !== undefined) {
+        datos.proyecto = texto(b.proyecto);
+        if (!datos.proyecto) return { error: 'El proyecto es obligatorio' };
+    }
+    if (!parcial || b.cantidad !== undefined) {
+        const n = Number(b.cantidad);
+        if (!Number.isInteger(n) || n <= 0) return { error: 'La cantidad debe ser un número entero mayor a 0' };
+        datos.cantidad = n;
+    }
+    if (!parcial || b.fecha_entrega !== undefined) {
+        const f = String(b.fecha_entrega || '').slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(f) || isNaN(Date.parse(f))) return { error: 'Fecha de entrega no válida (AAAA-MM-DD)' };
+        datos.fecha_entrega = f;
+    }
+    if (b.estado !== undefined || !parcial) {
+        const e = String(b.estado || 'ACTIVO').toUpperCase().trim();
+        if (!ESTADOS_FORECAST.includes(e)) return { error: `Estado no válido. Usa: ${ESTADOS_FORECAST.join(', ')}` };
+        datos.estado = e;
+    }
+    return { datos };
+};
+
+app.get('/api/forecast', soloAdmin, (req, res) => {
+    const estado = String(req.query.estado || '').toUpperCase().trim();
+    const params = [];
+    let sql = "SELECT id, cliente, proyecto, cantidad, DATE_FORMAT(fecha_entrega, '%Y-%m-%d') AS fecha_entrega, estado FROM forecast_clientes";
+    if (estado) {
+        if (!ESTADOS_FORECAST.includes(estado)) return res.status(400).json({ error: 'Estado no válido' });
+        sql += " WHERE estado = ?";
+        params.push(estado);
+    }
+    sql += " ORDER BY (estado = 'ACTIVO') DESC, fecha_entrega ASC, id ASC";
+    db.query(sql, params, (err, filas) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json(filas || []);
+    });
+});
+
+app.post('/api/forecast', soloAdmin, (req, res) => {
+    const { datos, error } = limpiarForecast(req.body, false);
+    if (error) return res.status(400).json({ error });
+    db.query(
+        "INSERT INTO forecast_clientes (cliente, proyecto, cantidad, fecha_entrega, estado) VALUES (?, ?, ?, ?, ?)",
+        [datos.cliente, datos.proyecto, datos.cantidad, datos.fecha_entrega, datos.estado],
+        (err, r) => {
+            if (err) return res.status(500).json({ error: err.message });
+            res.status(201).json({ success: true, id: r.insertId, ...datos });
+        }
+    );
+});
+
+app.put('/api/forecast/:id', soloAdmin, (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID no válido' });
+    const { datos, error } = limpiarForecast(req.body, true);
+    if (error) return res.status(400).json({ error });
+    const campos = Object.keys(datos);
+    if (!campos.length) return res.status(400).json({ error: 'No hay cambios para guardar' });
+    db.query(
+        `UPDATE forecast_clientes SET ${campos.map(c => `${c} = ?`).join(', ')} WHERE id = ?`,
+        [...campos.map(c => datos[c]), id],
+        (err, r) => {
+            if (err) return res.status(500).json({ error: err.message });
+            if (!r || r.affectedRows === 0) return res.status(404).json({ error: 'Forecast no encontrado' });
+            res.json({ success: true, id, ...datos });
+        }
+    );
+});
+
 const PUERTO = process.env.PORT || 3000;
 app.listen(PUERTO, () => {
     console.log(` KPA BACKEND v11.0 CORRIENDO EN PUERTO: ${PUERTO}`);

@@ -862,6 +862,7 @@ body { min-height: 100dvh; }
         <button class="tab-btn" onclick="cambiarPestana('lote6', this)">  Lote 6 </button>
         <button class="tab-btn" onclick="cambiarPestana('piso', this)">  Piso Temporal</button>
         <button id="btnTabPersonal" class="tab-btn" onclick="cambiarPestana('personal', this)" style="display: none;"> Personal & Accesos</button>
+        <button id="btnTabPlaneacion" class="tab-btn" onclick="cambiarPestana('planeacion', this)" style="display: none;"> Planeación</button>
         <button class="tab-btn" onclick="cambiarPestana('contacto', this)"> Contacto</button>
     </div>
 
@@ -1156,6 +1157,11 @@ body { min-height: 100dvh; }
 
         <!-- PESTAÑA 2: UBICAR MATERIAL & MAPA VISUAL -->
         <div id="tab-ubicar" class="tab-content">
+            <!-- FORECAST ACTIVO: solo se llena para ADMIN (el servidor también lo exige) -->
+            <div id="tarjetaForecastActivo" class="card" style="display: none; border-left: 4px solid var(--kpa-blue); padding: 16px 20px;">
+                <div style="font-size: 11px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px;">Planeación · Solo administradores</div>
+                <div id="listaForecastActivo"></div>
+            </div>
             <div class="card">
                 <h2>
                     <span>Buscador & Mapa de Racks WIP</span>
@@ -1567,6 +1573,69 @@ body { min-height: 100dvh; }
             </div>
         </div>
        
+       <!-- PESTAÑA PLANEACIÓN: FORECAST DE CLIENTES (SOLO ADMIN) -->
+        <div id="tab-planeacion" class="tab-content">
+            <div class="card">
+                <h2>
+                    <span>Planeación · Forecast de Clientes</span>
+                    <span style="font-size: 11px; color: var(--kpa-green); background: rgba(16, 185, 129, 0.15); padding: 4px 10px; border-radius: 20px;">Confidencial · Solo Admin</span>
+                </h2>
+                <form id="formForecast" onsubmit="guardarForecast(event)" style="margin-bottom: 25px; border-bottom: 1px solid var(--border-color); padding-bottom: 20px;">
+                    <input type="hidden" id="forecastIdEdicion" value="">
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 15px;">
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label for="forecastCliente">Cliente:</label>
+                            <input type="text" id="forecastCliente" placeholder="EJ. CLIENTE" required maxlength="120" oninput="this.value = this.value.toUpperCase()">
+                        </div>
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label for="forecastProyecto">Proyecto:</label>
+                            <input type="text" id="forecastProyecto" placeholder="EJ. PROYECTO" required maxlength="120" oninput="this.value = this.value.toUpperCase()">
+                        </div>
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label for="forecastCantidad">Cantidad (piezas):</label>
+                            <input type="number" id="forecastCantidad" min="1" step="1" required>
+                        </div>
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label for="forecastFecha">Fecha de entrega:</label>
+                            <input type="date" id="forecastFecha" required>
+                        </div>
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label for="forecastEstado">Estado:</label>
+                            <select id="forecastEstado">
+                                <option value="ACTIVO">ACTIVO</option>
+                                <option value="ENTREGADO">ENTREGADO</option>
+                                <option value="CANCELADO">CANCELADO</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                        <button type="submit" id="btnGuardarForecast" class="btn-primary" style="flex: 1; padding: 14px 20px; font-size: 14px; letter-spacing: 1px; font-weight: 800;">+ Registrar Forecast</button>
+                        <button type="button" id="btnCancelarEdicionForecast" onclick="limpiarFormForecast()" style="display: none; padding: 14px 20px; border-radius: 10px; font-weight: 800; background: var(--bg-card); color: var(--text-muted); border: 1px solid var(--border-color); cursor: pointer;">Cancelar edición</button>
+                    </div>
+                    <div id="statusForecast" style="margin-top: 12px; font-weight: bold; text-align: center;"></div>
+                </form>
+
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Cliente</th>
+                                <th>Proyecto</th>
+                                <th>Cantidad</th>
+                                <th>Fecha de entrega</th>
+                                <th>Estado</th>
+                                <th>Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tablaForecastBody">
+                            <tr><td colspan="7" style="text-align: center;">Cargando forecast...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
        <!-- PESTAÑA 5: CONTACTO Y SOPORTE INDUSTRIAL -->
         <div id="tab-contacto" class="tab-content">
             <div class="card">
@@ -2830,13 +2899,20 @@ async function cargarPersonalEnLinea() {
     document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
     document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
     
+    // Planeación (Forecast) es confidencial: solo ADMIN
+    if (pestana === 'planeacion' && usuarioActual.rol !== 'ADMIN') {
+        pestana = 'operacion';
+        elemento = document.querySelector('.nav-tabs .tab-btn');
+    }
+
     const tabTarget = document.getElementById(`tab-${pestana}`);
     if (tabTarget) tabTarget.classList.add('active');
     if (elemento) elemento.classList.add('active');
     
     if (pestana === 'historial') cargarHistorial();
     if (pestana === 'personal') cargarPersonalBD().then(cargarPersonalEnLinea);
-    if (pestana === 'ubicar') cargarInventarioCompleto();
+    if (pestana === 'ubicar') { cargarInventarioCompleto(); actualizarTarjetaForecast(); }
+    if (pestana === 'planeacion') cargarForecast();
     if (pestana === 'lote6') cargarLote6();
     if (pestana === 'piso') cargarPiso();
 
@@ -3636,6 +3712,7 @@ document.addEventListener('click', (e) => {
     } else {
         document.getElementById('btnTabPersonal').style.display = 'none';
     }
+            aplicarVisibilidadForecast();
         }
 
         function continuarAlSistema(e) {
@@ -3691,6 +3768,189 @@ document.addEventListener('click', (e) => {
             aplicarSesionEnPantalla();
                 iniciarHeartbeat();
 
+            // Solo ADMIN: token firmado por el servidor para el módulo de Forecast.
+            // No bloquea el login; si falla, el Forecast pide volver a iniciar sesión.
+            if (rol === 'ADMIN') obtenerTokenAdmin(nombre, passwordIngresada, recordar);
+        }
+
+        // ==================================================================
+        // MÓDULO DE FORECAST (PLANEACIÓN) · CONFIDENCIAL, SOLO ADMIN
+        // El servidor valida el rol con un token firmado; ocultar la pestaña
+        // es solo la parte visual. Nunca se consulta para otros roles.
+        // ==================================================================
+        let listaForecastGlobal = [];
+
+        function escaparHtmlForecast(txt) {
+            return String(txt == null ? '' : txt).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
+        function formatearFechaForecast(iso) {
+            const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+            return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || '');
+        }
+
+        function esAdminActivo() {
+            return usuarioActual && usuarioActual.rol === 'ADMIN';
+        }
+
+        // Muestra/oculta la pestaña y limpia datos confidenciales al cambiar de usuario
+        function aplicarVisibilidadForecast() {
+            const btn = document.getElementById('btnTabPlaneacion');
+            const tarjeta = document.getElementById('tarjetaForecastActivo');
+            if (esAdminActivo()) {
+                if (btn) btn.style.display = 'block';
+                return;
+            }
+            if (btn) btn.style.display = 'none';
+            listaForecastGlobal = [];
+            if (tarjeta) tarjeta.style.display = 'none';
+            const lista = document.getElementById('listaForecastActivo');
+            if (lista) lista.innerHTML = '';
+            const tbody = document.getElementById('tablaForecastBody');
+            if (tbody) tbody.innerHTML = '';
+            const tab = document.getElementById('tab-planeacion');
+            if (tab && tab.classList.contains('active')) cambiarPestana('operacion', document.querySelector('.nav-tabs .tab-btn'));
+        }
+
+        async function obtenerTokenAdmin(nombre, pin, recordar) {
+            try {
+                const res = await fetch(`${API_URL}/api/sesion`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ nombre, pin })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data.token || usuarioActual.nombre !== nombre) return;
+                usuarioActual.token = data.token;
+                if (recordar) localStorage.setItem('kpa_usuario_activo', JSON.stringify(usuarioActual));
+                const tabUbicar = document.getElementById('tab-ubicar');
+                if (tabUbicar && tabUbicar.classList.contains('active')) actualizarTarjetaForecast();
+                const tabPlan = document.getElementById('tab-planeacion');
+                if (tabPlan && tabPlan.classList.contains('active')) cargarForecast();
+            } catch (e) {
+                console.warn('No se pudo obtener la sesión de administrador:', e.message);
+            }
+        }
+
+        async function fetchForecast(ruta, opciones = {}) {
+            if (!esAdminActivo()) throw new Error('Acceso restringido a administradores.');
+            if (!usuarioActual.token) throw new Error('Cierra sesión y vuelve a entrar como administrador para ver el Forecast.');
+            const res = await fetch(`${API_URL}${ruta}`, {
+                ...opciones,
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${usuarioActual.token}`, ...(opciones.headers || {}) }
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.status === 401) throw new Error('Tu sesión de administrador expiró. Cierra sesión y vuelve a entrar.');
+            if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+            return data;
+        }
+
+        // Tarjeta "Forecast Activo" arriba del Inventario WIP (solo ADMIN)
+        async function actualizarTarjetaForecast() {
+            const tarjeta = document.getElementById('tarjetaForecastActivo');
+            const lista = document.getElementById('listaForecastActivo');
+            if (!tarjeta || !lista) return;
+            if (!esAdminActivo()) { tarjeta.style.display = 'none'; lista.innerHTML = ''; return; }
+            try {
+                const activos = await fetchForecast('/api/forecast?estado=ACTIVO');
+                if (!esAdminActivo()) return;
+                if (!activos.length) { tarjeta.style.display = 'none'; lista.innerHTML = ''; return; }
+                lista.innerHTML = activos.map(f => `
+                    <div style="font-size: 14px; font-weight: 700; padding: 4px 0;">
+                        Forecast Activo: ${escaparHtmlForecast(f.proyecto)} - ${Number(f.cantidad).toLocaleString('es-MX')} piezas para el ${escaparHtmlForecast(formatearFechaForecast(f.fecha_entrega))}
+                        <span style="font-weight: 500; color: var(--text-muted); font-size: 12px;">(${escaparHtmlForecast(f.cliente)})</span>
+                    </div>`).join('');
+                tarjeta.style.display = 'block';
+            } catch (e) {
+                lista.innerHTML = `<div style="font-size: 13px; color: var(--text-muted);">${escaparHtmlForecast(e.message)}</div>`;
+                tarjeta.style.display = 'block';
+            }
+        }
+
+        async function cargarForecast() {
+            const tbody = document.getElementById('tablaForecastBody');
+            if (!tbody || !esAdminActivo()) return;
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align: center;">Cargando forecast...</td></tr>';
+            try {
+                listaForecastGlobal = await fetchForecast('/api/forecast');
+                if (!esAdminActivo()) return;
+                if (!listaForecastGlobal.length) {
+                    tbody.innerHTML = '<tr><td colspan="7" style="text-align: center;">Sin forecast registrado.</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = listaForecastGlobal.map(f => `
+                    <tr>
+                        <td>${f.id}</td>
+                        <td>${escaparHtmlForecast(f.cliente)}</td>
+                        <td>${escaparHtmlForecast(f.proyecto)}</td>
+                        <td>${Number(f.cantidad).toLocaleString('es-MX')}</td>
+                        <td>${escaparHtmlForecast(formatearFechaForecast(f.fecha_entrega))}</td>
+                        <td>
+                            <select onchange="cambiarEstadoForecast(${f.id}, this.value)" style="padding: 6px 8px; font-size: 12px;">
+                                ${['ACTIVO', 'ENTREGADO', 'CANCELADO'].map(e => `<option value="${e}" ${e === f.estado ? 'selected' : ''}>${e}</option>`).join('')}
+                            </select>
+                        </td>
+                        <td><button type="button" onclick="editarForecast(${f.id})" style="padding: 6px 12px; border-radius: 8px; font-weight: 700; cursor: pointer; background: var(--kpa-blue); color: #fff; border: none;">Editar</button></td>
+                    </tr>`).join('');
+            } catch (e) {
+                tbody.innerHTML = `<tr><td colspan="7" style="text-align: center;">${escaparHtmlForecast(e.message)}</td></tr>`;
+            }
+        }
+
+        function limpiarFormForecast() {
+            document.getElementById('formForecast').reset();
+            document.getElementById('forecastIdEdicion').value = '';
+            document.getElementById('btnGuardarForecast').textContent = '+ Registrar Forecast';
+            document.getElementById('btnCancelarEdicionForecast').style.display = 'none';
+        }
+
+        function editarForecast(id) {
+            const f = listaForecastGlobal.find(x => x.id === id);
+            if (!f) return;
+            document.getElementById('forecastIdEdicion').value = f.id;
+            document.getElementById('forecastCliente').value = f.cliente;
+            document.getElementById('forecastProyecto').value = f.proyecto;
+            document.getElementById('forecastCantidad').value = f.cantidad;
+            document.getElementById('forecastFecha').value = f.fecha_entrega;
+            document.getElementById('forecastEstado').value = f.estado;
+            document.getElementById('btnGuardarForecast').textContent = 'Guardar cambios';
+            document.getElementById('btnCancelarEdicionForecast').style.display = 'block';
+            document.getElementById('formForecast').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        async function guardarForecast(e) {
+            e.preventDefault();
+            const status = document.getElementById('statusForecast');
+            if (!esAdminActivo()) { status.textContent = 'Acceso restringido a administradores.'; return; }
+            const id = document.getElementById('forecastIdEdicion').value;
+            const datos = {
+                cliente: document.getElementById('forecastCliente').value.trim(),
+                proyecto: document.getElementById('forecastProyecto').value.trim(),
+                cantidad: Number(document.getElementById('forecastCantidad').value),
+                fecha_entrega: document.getElementById('forecastFecha').value,
+                estado: document.getElementById('forecastEstado').value
+            };
+            status.style.color = 'var(--text-muted)';
+            status.textContent = 'Guardando...';
+            try {
+                await fetchForecast(id ? `/api/forecast/${id}` : '/api/forecast', { method: id ? 'PUT' : 'POST', body: JSON.stringify(datos) });
+                status.style.color = 'var(--kpa-green)';
+                status.textContent = id ? 'Forecast actualizado.' : 'Forecast registrado.';
+                limpiarFormForecast();
+                cargarForecast();
+            } catch (err) {
+                status.style.color = '#ef4444';
+                status.textContent = err.message;
+            }
+        }
+
+        async function cambiarEstadoForecast(id, estado) {
+            try {
+                await fetchForecast(`/api/forecast/${id}`, { method: 'PUT', body: JSON.stringify({ estado }) });
+            } catch (err) {
+                alert(err.message);
+            }
+            cargarForecast();
         }
 
         function cerrarSesion() {
@@ -3698,6 +3958,7 @@ document.addEventListener('click', (e) => {
 
             localStorage.removeItem('kpa_usuario_activo'); // Borra sesión del cel
             usuarioActual = { rol: '', nombre: '', turno: '' };
+            aplicarVisibilidadForecast(); // Oculta Planeación y borra datos de Forecast en pantalla
             document.getElementById('stepIdentificacion').style.display = 'block';
             document.getElementById('stepOperacion').style.display = 'none';
             document.getElementById('formMovimiento').style.display = 'none';
@@ -3706,7 +3967,8 @@ document.addEventListener('click', (e) => {
 
             document.getElementById('btnTabPersonal').style.display = 'none';
             document.getElementById('contenidoPersonalAdmin').style.display = 'none';
-            document.getElementById('mensajeAccesoDenegado').style.display = 'block';
+            const avisoDenegado = document.getElementById('mensajeAccesoDenegado');
+            if (avisoDenegado) avisoDenegado.style.display = 'block';
 
             // Actualiza turno al reloj actual
             const selectTurno = document.getElementById('turnoFijo');
