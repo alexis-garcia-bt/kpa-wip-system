@@ -994,8 +994,9 @@ body { min-height: 100dvh; }
                     <!-- 1. PROYECTO -->
                     <div class="form-group">
                         <label for="proyectoInput">Número de Proyecto / Material:</label>
-                        <input type="text" id="proyectoInput" placeholder="EJ. 5030 O CHAROLA" oninput="buscarSugerencias(this.value)" onkeydown="evitarEnterEnvio(event)" autocomplete="off" required>
+                        <input type="text" id="proyectoInput" placeholder="EJ. 5030 O CHAROLA" oninput="buscarSugerencias(this.value); programarCargaReceta()" onkeydown="evitarEnterEnvio(event)" autocomplete="off" required>
                         <div id="sugerenciasLista" class="sugerencias-lista"></div>
+                        <div id="avisoRecetaProyecto" style="display: none; margin-top: 8px; padding: 8px 12px; border-radius: 8px; font-size: 12px; font-weight: 700;"></div>
                     </div>
 
                     <!-- 2. COMPONENTE (SALIDA / REUBICACIÓN: un solo componente) -->
@@ -3084,6 +3085,7 @@ async function cargarPersonalEnLinea() {
         if (!visible && selComp && selComp.value === opt.value) selComp.value = '';
     });
     aplicarModoTarimaCompleta();
+    aplicarRecetaEnSelectores();
     if (tipo === 'SALIDA' || tipo === 'REUBICACION') obtenerCatalogoEtiqueta();
 
     if (tipo === 'ENTRADA') {
@@ -3170,6 +3172,7 @@ function mostrarListaSugerencias(items) {
         div.onclick = () => { 
             document.getElementById('proyectoInput').value = item.id_proyecto; 
             contenedor.style.display = 'none'; 
+            cargarRecetaProyecto(item.id_proyecto);
         };
         contenedor.appendChild(div);
     });
@@ -3188,11 +3191,14 @@ document.addEventListener('click', (e) => {
 
        
             let confirmarRackOcupadoPendiente = false;
+            let confirmarFueraRecetaPendiente = false;
             async function registrarMovimiento(e) {
             e.preventDefault();
             
             // --- 1. PROYECTO Y COMPONENTE ---
             const proyBase = document.getElementById('proyectoInput').value.trim().toUpperCase();
+            // Receta del Master para validar componentes (si falla la consulta, se trata como sin receta)
+            const receta = await cargarRecetaProyecto(proyBase);
             const compSel = document.getElementById('selectComponente')?.value || '';
             const compOtro = (document.getElementById('inputComponenteOtro')?.value || '').trim().toUpperCase();
             // SALIDA y REUBICACIÓN toman el origen del selector de tarimas del inventario
@@ -3231,6 +3237,15 @@ document.addEventListener('click', (e) => {
                 const incompleto = componentesTarima.find(c => !c.componente || c.piezas <= 0);
                 if (incompleto) {
                     alert('Cada componente necesita nombre y una cantidad de piezas mayor a 0.');
+                    return;
+                }
+                const ajenos = componentesFueraDeRecetaLocal(receta, componentesTarima.map(c => c.componente));
+                if (ajenos.length) {
+                    alert(ajenos.map(c => `El componente ${c} no pertenece al proyecto ${proyBase} según el Master de Ingeniería.`).join('\n') +
+                        `\n\nComponentes válidos: ${receta.componentes.join(', ')}`);
+                    return;
+                }
+                if (!receta.tiene_receta && !confirm(`AVISO: ${proyBase} no tiene receta en el Master de Ingeniería.\n\nLos componentes se eligieron a mano:\n${componentesTarima.map(c => `- ${c.componente}`).join('\n')}\n\n¿Están bien escritos y quieres continuar?`)) {
                     return;
                 }
             }
@@ -3284,6 +3299,26 @@ document.addEventListener('click', (e) => {
             const vieneDeLote6 = procedenciaRaw.includes('LOTE 6');
             const vieneDePiso = procedenciaRaw.includes('PISO');
             const vieneDeSuelo = vieneDeLote6 || vieneDePiso;
+
+            // --- 3b. COMPONENTES FUERA DE LA RECETA (stock viejo o mal capturado) ---
+            // En SALIDA / REUBICACIÓN solo se mueven piezas que ya existen; si alguna no está en la receta
+            // del proyecto se pide confirmación explícita (el servidor también la exige).
+            let confirmarFueraReceta = confirmarFueraRecetaPendiente;
+            if (usaSelectorTarima && !confirmarFueraReceta) {
+                const nombresMovidos = salidaVarios
+                    ? componentesVarios.map(c => c.componente)
+                    : salidaTarimaCompleta
+                        ? ((tarimaSalidaSel.componentes && tarimaSalidaSel.componentes.length)
+                            ? tarimaSalidaSel.componentes.map(c => c.nombre)
+                            : [separarProyectoComponente(tarimaSalidaSel.proyecto, [{ id: proyBase }]).componente])
+                        : [separarProyectoComponente(proyecto, [{ id: proyBase }]).componente];
+                const ajenos = componentesFueraDeRecetaLocal(receta, nombresMovidos.filter(Boolean));
+                if (ajenos.length) {
+                    const ok = confirm(`VALIDACIÓN DE COMPONENTES:\n\n${ajenos.map(c => `- ${c} no pertenece al proyecto ${proyBase} según el Master de Ingeniería.`).join('\n')}\n\nEsta tarima trae piezas que no están en la receta. ¿Confirmas que sí vas a ${esReubicacion ? 'moverlas' : 'retirarlas'}?`);
+                    if (!ok) return;
+                    confirmarFueraReceta = true;
+                }
+            }
 
             // --- 4. CANDADO DE SEGURIDAD EN SALIDAS ---
             if (usaSelectorTarima) {
@@ -3354,9 +3389,11 @@ document.addEventListener('click', (e) => {
                 nivel_destino: tipoMovimientoSeleccionado === 'SALIDA' ? 'N/A' : (esSinRacks ? 'SUELO' : (document.getElementById('nivelDestino')?.value || '1')),
                 lado: tipoMovimientoSeleccionado === 'SALIDA' ? 'N/A' : (esSinRacks ? notaEspecial : ladoFinal),
                 apilado: tipoMovimientoSeleccionado === 'SALIDA' ? '1' : (entradaARack ? apiladoSel.value : (apiladoSel?.value || '1')),
-                confirmar_rack_ocupado: confirmarRackOcupadoPendiente
+                confirmar_rack_ocupado: confirmarRackOcupadoPendiente,
+                ...(confirmarFueraReceta ? { confirmar_fuera_receta: true } : {})
             };
             confirmarRackOcupadoPendiente = false;
+            confirmarFueraRecetaPendiente = false;
 
             const mensaje = document.getElementById('mensajeEstado');
             mensaje.style.color = 'var(--kpa-blue)';
@@ -3401,6 +3438,19 @@ document.addEventListener('click', (e) => {
 
                     if (!response.ok) {
                         const errData = await response.json().catch(() => ({}));
+                        if (errData.error === 'COMPONENTE_FUERA_RECETA') {
+                            // La receta cambió mientras capturaban: SALIDA / REUBICACIÓN se pueden confirmar
+                            recetasProyectoCache.delete(proyBase);
+                            if (errData.confirmable && confirm(`${errData.detalle}\n\n¿Confirmas que sí vas a ${esReubicacion ? 'mover' : 'retirar'} estas piezas?`)) {
+                                confirmarFueraRecetaPendiente = true;
+                                return registrarMovimiento(e);
+                            }
+                            mensaje.style.color = 'var(--danger)';
+                            mensaje.textContent = errData.detalle;
+                            if (!errData.confirmable) alert(errData.detalle);
+                            await cargarRecetaProyecto(proyBase);
+                            return;
+                        }
                         throw new Error(errData.detalle || errData.error || "Error en el servidor al guardar");
                     }
 
@@ -3442,6 +3492,7 @@ document.addEventListener('click', (e) => {
                     if (vistaPrevia) vistaPrevia.style.display = 'none';
                     reiniciarComponentesTarima();
                     mostrarComponentesSalida(null);
+                    cargarRecetaProyecto('');
                     const inputNota = document.getElementById('inputNotaLote6');
                     if (inputNota) inputNota.value = '';
                     document.getElementById('inputFechaProceso').value = new Date().toISOString().split('T')[0];
@@ -4727,6 +4778,145 @@ document.addEventListener('click', (e) => {
             });
         }
 
+        // ===== VALIDACIÓN DE COMPONENTES CONTRA LA RECETA (MASTER DE INGENIERÍA) =====
+        // Al escribir o elegir un proyecto se consulta recetas_proyectos y los selectores de componentes
+        // muestran solo los de ese proyecto. Sin receta importada: selección manual con aviso.
+        const recetasProyectoCache = new Map();
+        let recetaProyectoActual = { proyecto: '', tiene_receta: false, componentes: [] };
+        let opcionesComponenteOriginales = null;
+        let temporizadorReceta = null;
+
+        const normalizarComp = (v) => String(v == null ? '' : v).replace(/['"]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+
+        function recetaVigente() {
+            const proy = normalizarComp(document.getElementById('proyectoInput')?.value);
+            return recetaProyectoActual.proyecto === proy ? recetaProyectoActual : { proyecto: proy, tiene_receta: false, componentes: [] };
+        }
+
+        // Nombres que no están en la receta (si el proyecto no tiene receta, ninguno)
+        function componentesFueraDeRecetaLocal(receta, nombres) {
+            if (!receta || !receta.tiene_receta) return [];
+            const validos = new Set(receta.componentes.map(normalizarComp));
+            return [...new Set((nombres || []).map(normalizarComp).filter(n => n && !validos.has(n)))];
+        }
+
+        function programarCargaReceta() {
+            clearTimeout(temporizadorReceta);
+            temporizadorReceta = setTimeout(() => cargarRecetaProyecto(document.getElementById('proyectoInput')?.value), 400);
+        }
+
+        async function cargarRecetaProyecto(proyectoTxt) {
+            const proy = normalizarComp(proyectoTxt);
+            if (!proy) {
+                const habia = !!recetaProyectoActual.proyecto;
+                recetaProyectoActual = { proyecto: '', tiene_receta: false, componentes: [] };
+                if (habia) aplicarRecetaEnSelectores();
+                return recetaProyectoActual;
+            }
+            let receta = recetasProyectoCache.get(proy);
+            if (!receta) {
+                try {
+                    const res = await fetch(`${API_URL}/api/recetas/componentes?proyecto=${encodeURIComponent(proy)}`);
+                    const data = res.ok ? await res.json() : {};
+                    receta = { proyecto: proy, tiene_receta: !!data.tiene_receta, componentes: Array.isArray(data.componentes) ? data.componentes : [], sin_conexion: !res.ok || !!data.sin_conexion };
+                } catch (e) {
+                    receta = { proyecto: proy, tiene_receta: false, componentes: [], sin_conexion: true };
+                }
+                if (!receta.sin_conexion) recetasProyectoCache.set(proy, receta);
+            }
+            // Si mientras tanto cambiaron el proyecto, no se pisa la receta nueva.
+            // Solo se redibujan los selectores si la receta cambió (no borra lo que ya capturaron).
+            if (normalizarComp(document.getElementById('proyectoInput')?.value) === proy) {
+                const firma = r => `${r.proyecto}|${r.tiene_receta}|${r.sin_conexion ? 1 : 0}|${r.componentes.join(',')}`;
+                const cambio = firma(recetaProyectoActual) !== firma(receta);
+                recetaProyectoActual = receta;
+                if (cambio) aplicarRecetaEnSelectores();
+            }
+            return receta;
+        }
+
+        // Opciones de componente: receta del proyecto, o la lista manual original si no hay receta
+        function opcionesComponentesHtml(receta, conEspeciales) {
+            const base = document.createElement('select');
+            base.innerHTML = opcionesComponenteOriginales;
+            const especiales = Array.from(base.querySelectorAll('option[data-solo-salida]'));
+            const placeholder = '<option value="">-- SELECCIONA EL COMPONENTE --</option>';
+            const salida = tipoMovimientoSeleccionado === 'SALIDA' || tipoMovimientoSeleccionado === 'REUBICACION';
+            const htmlEspeciales = conEspeciales
+                ? especiales.map(o => `<option value="${o.value}" data-solo-salida="1"${salida ? '' : ' hidden disabled'}>${o.textContent}</option>`).join('')
+                : '';
+            if (receta.tiene_receta) {
+                return placeholder + htmlEspeciales + receta.componentes.map(c =>
+                    `<option value="${escaparHtmlEtiqueta(c)}">${escaparHtmlEtiqueta(c)}</option>`).join('');
+            }
+            especiales.forEach(o => o.remove());
+            base.querySelector('option[value=""]')?.remove();
+            return placeholder + htmlEspeciales + base.innerHTML;
+        }
+
+        function aplicarRecetaEnSelectores() {
+            const selComp = document.getElementById('selectComponente');
+            if (!selComp) return;
+            if (opcionesComponenteOriginales === null) opcionesComponenteOriginales = selComp.innerHTML;
+            const receta = recetaVigente();
+            const proy = receta.proyecto;
+
+            // Selector simple (SALIDA / REUBICACIÓN de un componente) y base de las filas de ENTRADA
+            const previo = selComp.value;
+            selComp.innerHTML = opcionesComponentesHtml(receta, true);
+            const sigueValido = Array.from(selComp.options).some(o => o.value === previo && !o.disabled);
+            selComp.value = sigueValido ? previo : '';
+            if (!sigueValido && previo) {
+                const inputOtro = document.getElementById('inputComponenteOtro');
+                if (inputOtro) { inputOtro.value = ''; inputOtro.style.display = 'none'; }
+            }
+
+            // Filas de ENTRADA ya capturadas: se conservan solo los componentes válidos
+            document.querySelectorAll('#listaComponentesTarima .fila-componente').forEach(fila => {
+                const sel = fila.querySelector('.comp-select');
+                const otro = fila.querySelector('.comp-otro');
+                const valor = sel.value === 'OTRO' ? normalizarComp(otro.value) : sel.value;
+                sel.innerHTML = opcionesComponentesHtml(receta, false);
+                if (valor && Array.from(sel.options).some(o => o.value === valor)) {
+                    sel.value = valor;
+                    otro.value = ''; otro.style.display = 'none'; otro.required = false;
+                } else if (sel.querySelector('option[value="OTRO"]') && valor && sel.value !== valor && !receta.tiene_receta && otro.value) {
+                    sel.value = 'OTRO';
+                } else {
+                    sel.value = '';
+                    otro.value = ''; otro.style.display = 'none'; otro.required = false;
+                }
+            });
+            if (typeof actualizarTotalTarima === 'function') actualizarTotalTarima();
+
+            // Aviso bajo el proyecto
+            const aviso = document.getElementById('avisoRecetaProyecto');
+            if (aviso) {
+                if (!proy || recetaProyectoActual.proyecto !== proy) {
+                    aviso.style.display = 'none';
+                } else if (receta.tiene_receta) {
+                    aviso.style.display = 'block';
+                    aviso.style.background = 'rgba(16, 185, 129, 0.12)';
+                    aviso.style.color = 'var(--kpa-green)';
+                    aviso.style.border = '1px solid var(--kpa-green)';
+                    aviso.innerHTML = `Componentes de ${escaparHtmlEtiqueta(proy)} según el Master: ${receta.componentes.map(escaparHtmlEtiqueta).join(', ')}`;
+                } else {
+                    aviso.style.display = 'block';
+                    aviso.style.background = 'rgba(245, 158, 11, 0.12)';
+                    aviso.style.color = 'var(--warning)';
+                    aviso.style.border = '1px solid var(--warning)';
+                    aviso.innerHTML = receta.sin_conexion
+                        ? `No se pudo consultar la receta de ${escaparHtmlEtiqueta(proy)}. Elige el componente a mano y revísalo bien.`
+                        : `Alerta: ${escaparHtmlEtiqueta(proy)} no tiene receta en el Master de Ingeniería. Elige el componente a mano y revísalo bien antes de guardar.`;
+                }
+            }
+
+            // La vista previa y la lista de tarimas dependen del componente elegido
+            if (typeof actualizarVistaPreviaComponente === 'function' && document.getElementById('formMovimiento')?.style.display !== 'none') {
+                actualizarVistaPreviaComponente();
+            }
+        }
+
         // ===== PASO 6: VARIOS COMPONENTES POR TARIMA (solo ENTRADA) =====
         function configurarModoComponentes(esEntrada) {
             const simpleComp = document.getElementById('grupoComponenteSimple');
@@ -5323,9 +5513,14 @@ document.addEventListener('click', (e) => {
             sel.style.cssText = 'flex: 2 1 160px; margin: 0;';
             // Propone el primer componente que todavía no esté en otro renglón
             const usados = Array.from(lista.querySelectorAll('.comp-salida-select')).map(s => s.value);
-            sel.innerHTML = '<option value="">-- COMPONENTE --</option>' + tarima.componentes.map(c =>
-                `<option value="${escaparHtmlEtiqueta(c.nombre)}">${escaparHtmlEtiqueta(c.nombre)} (disp. ${c.piezas} pzas)</option>`).join('');
-            const libre = tarima.componentes.find(c => !usados.includes(c.nombre));
+            // Componentes de la receta primero; los que no están en el Master van aparte y piden confirmación
+            const opcionComp = c => `<option value="${escaparHtmlEtiqueta(c.nombre)}">${escaparHtmlEtiqueta(c.nombre)} (disp. ${c.piezas} pzas)</option>`;
+            const receta = recetaVigente();
+            const validos = tarima.componentes.filter(c => !componentesFueraDeRecetaLocal(receta, [c.nombre]).length);
+            const ajenos = tarima.componentes.filter(c => componentesFueraDeRecetaLocal(receta, [c.nombre]).length);
+            sel.innerHTML = '<option value="">-- COMPONENTE --</option>' + validos.map(opcionComp).join('') +
+                (ajenos.length ? `<optgroup label="FUERA DEL MASTER (PIDE CONFIRMACIÓN)">${ajenos.map(opcionComp).join('')}</optgroup>` : '');
+            const libre = validos.find(c => !usados.includes(c.nombre));
             sel.value = libre ? libre.nombre : '';
 
             const pzas = document.createElement('input');

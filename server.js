@@ -943,7 +943,39 @@ app.post('/api/movimientos', (req, res) => {
             destino: ubicacionDestinoVal
         }));
 
-        validarUbicacionEntrada(() => validarStockSalida(() => {
+        // ============ VALIDACIÓN CONTRA LA RECETA (MASTER DE INGENIERÍA) ============
+        // Cada componente debe existir en recetas_proyectos para su proyecto.
+        // - ENTRADA: un componente fuera de la receta se rechaza siempre (400), así no entran nombres nuevos.
+        // - SALIDA / REUBICACIÓN: solo mueven piezas que ya existen (validarStockSalida), así que no ensucian
+        //   la BD; un componente fuera de la receta (stock viejo o mal capturado) necesita que el operador
+        //   lo confirme (confirmar_fuera_receta), si no, también es 400.
+        // - Proyecto sin receta importada: se permite (para no frenar la operación); el frontend avisa.
+        // - Si la tabla de recetas no se puede leer, no se bloquea la operación.
+        const validarReceta = (cb) => {
+            const renglones = componentesTarima
+                ? componentesTarima.map(c => ({ proyecto: `${proyectoVal}-${c.componente}`, base: proyectoVal, componente: c.componente }))
+                : componentesSalida
+                    ? componentesSalida.map(c => ({ proyecto: c.proyecto, base: String(data.proyecto_base || '').toUpperCase().trim(), componente: c.componente }))
+                    : [{ proyecto: proyectoVal, base: String(data.proyecto_base || '').toUpperCase().trim(), componente: '' }];
+            componentesFueraDeReceta(renglones, (fuera) => {
+                if (!fuera.length) return cb();
+                const detalle = fuera.map(f => `El componente ${f.componente} no pertenece al proyecto ${f.proyecto} según el Master de Ingeniería.`).join('\n');
+                const confirmable = sacaDeTarima;
+                if (confirmable && data.confirmar_fuera_receta === true) {
+                    console.log(` [KPA Recetas]: ${tipoMov} confirmado fuera de receta por ${nombreOperadorVal}: ${fuera.map(f => `${f.proyecto}-${f.componente}`).join(', ')}`);
+                    return cb();
+                }
+                return res.status(400).json({
+                    success: false,
+                    error: 'COMPONENTE_FUERA_RECETA',
+                    detalle,
+                    confirmable,
+                    componentes: fuera
+                });
+            });
+        };
+
+        validarReceta(() => validarUbicacionEntrada(() => validarStockSalida(() => {
             if (componentesSalida) {
                 // Mismo renglón que una SALIDA normal, cambiando solo proyecto y piezas por componente
                 const filasSalida = componentesSalida.map(c => {
@@ -1000,9 +1032,48 @@ app.post('/api/movimientos', (req, res) => {
                     });
                 });
             });
-        }));
+        })));
     });
 });
+
+// Regresa los renglones cuyo componente no está en la receta de su proyecto.
+// renglones: [{ proyecto: "BASE-COMPONENTE", base?, componente? }]. Proyectos sin receta no se reportan.
+function componentesFueraDeReceta(renglones, cb) {
+    db.query("SELECT proyecto, componente FROM recetas_proyectos", (err, filas) => {
+        if (err) {
+            if (err.code !== 'ER_NO_SUCH_TABLE') console.log("Nota validación de receta:", err.message);
+            return cb([]);
+        }
+        const recetas = new Map();
+        (filas || []).forEach(f => {
+            if (!recetas.has(f.proyecto)) recetas.set(f.proyecto, new Set());
+            recetas.get(f.proyecto).add(f.componente);
+        });
+        const norm = (v) => String(v == null ? '' : v).replace(/['"]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+        const fuera = [];
+        const vistos = new Set();
+        renglones.forEach(r => {
+            const completo = norm(r.proyecto);
+            let base = norm(r.base);
+            if (!(base && recetas.has(base) && (completo === base || completo.startsWith(`${base}-`)))) {
+                // Proyecto con receta más largo que coincide ("EXP00276-REJILLA A" -> "EXP00276")
+                base = '';
+                for (const p of recetas.keys()) {
+                    if (p.length > base.length && (completo === p || completo.startsWith(`${p}-`))) base = p;
+                }
+            }
+            if (!base) return; // Proyecto sin receta: se permite
+            const componente = norm(r.componente) || completo.slice(base.length + 1).trim();
+            if (!componente) return; // Sin componente (proyecto completo): nada que validar
+            if (recetas.get(base).has(componente)) return;
+            const llave = `${base}|${componente}`;
+            if (vistos.has(llave)) return;
+            vistos.add(llave);
+            fuera.push({ proyecto: base, componente });
+        });
+        cb(fuera);
+    });
+}
 
 app.get('/api/personal', (req, res) => {
     const operadoresCompletos = [
@@ -1684,6 +1755,18 @@ app.post('/api/catalogo/importar', soloAdmin, express.raw({ type: () => true, li
                 });
             });
         });
+    });
+});
+
+// Componentes válidos de un proyecto según el Master (para los selectores de Entrada / Salida / Reubicación).
+// Lo usan todos los operadores: solo regresa nombres de componentes, sin cantidades ni forecast.
+app.get('/api/recetas/componentes', (req, res) => {
+    const proyecto = limpiarClave(req.query.proyecto, 100);
+    if (!proyecto) return res.status(400).json({ error: 'Indica el proyecto' });
+    db.query("SELECT componente FROM recetas_proyectos WHERE proyecto = ? ORDER BY id", [proyecto], (err, filas) => {
+        if (err) return res.json({ proyecto, tiene_receta: false, componentes: [], sin_conexion: true });
+        const componentes = (filas || []).map(f => f.componente);
+        res.json({ proyecto, tiene_receta: componentes.length > 0, componentes });
     });
 });
 
