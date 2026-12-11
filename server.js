@@ -1677,11 +1677,38 @@ db.query(`
     else console.log(" [KPA BD]: Tabla 'recetas_proyectos' verificada.");
 });
 
+// Historial de importaciones del Master Ingeniería (quién subió qué archivo y cuándo)
+db.query(`
+    CREATE TABLE IF NOT EXISTS historial_importaciones (
+        id                    INT AUTO_INCREMENT PRIMARY KEY,
+        fecha_hora            DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        nombre_archivo        VARCHAR(255) NOT NULL,
+        usuario_que_importo   VARCHAR(120) NOT NULL,
+        cantidad_proyectos    INT          NOT NULL,
+        cantidad_componentes  INT          NOT NULL,
+        INDEX idx_hi_fecha (fecha_hora)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+`, (err) => {
+    if (err) console.log("Nota historial_importaciones:", err.message);
+    else console.log(" [KPA BD]: Tabla 'historial_importaciones' verificada.");
+});
+
 const limpiarClave = (v, max) => String(v == null ? '' : v).replace(/['"]/g, '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, max);
 
 // Lee el Excel y agrupa por REFERENCIA. Si un componente se repite en la misma referencia, se suman.
 function extraerRecetas(buffer) {
-    const filas = leerHojaXlsx(buffer, HOJA_RECETAS);
+    let filas;
+    try {
+        filas = leerHojaXlsx(buffer, HOJA_RECETAS);
+    } catch (e) {
+        const msg = String(e && e.message || '');
+        if (msg.startsWith('No se encontró la hoja')) {
+            const hojas = msg.split('Hojas del archivo:')[1];
+            throw new ErrorImportacion(`El archivo no tiene la hoja ${HOJA_RECETAS}. Revisa que sea el Master Ingeniería de Proyectos.` + (hojas ? ` Hojas encontradas:${hojas}.` : ''));
+        }
+        throw new ErrorImportacion('No se pudo leer el archivo. Ábrelo en Excel, guárdalo como libro de Excel (.xlsx) e inténtalo de nuevo.');
+    }
+    if (!filas.length) throw new ErrorImportacion(`La hoja ${HOJA_RECETAS} está vacía.`);
     // Ubica los encabezados por nombre (si alguien mueve columnas sigue funcionando); si no, usa E / T / X
     const filaEnc = filas.find(f => Object.values(f.celdas).some(v => limpiarClave(v, 40) === 'REFERENCIA'));
     const col = { referencia: 'E', componente: 'T', cantidad: COLUMNA_CANTIDAD_RECETA.letra };
@@ -1703,59 +1730,110 @@ function extraerRecetas(buffer) {
         const componente = limpiarClave(f.celdas[col.componente], 60);
         if (!proyecto && !componente) continue;
         filasLeidas++;
-        const cantidad = Number(f.celdas[col.cantidad]);
-        if (!proyecto || !componente || !Number.isFinite(cantidad) || cantidad <= 0) {
-            omitidas.push({ fila: f.numero, proyecto, componente, motivo: !proyecto ? 'sin referencia' : !componente ? 'sin componente' : 'cantidad vacía o en 0' });
+        const valorCantidad = f.celdas[col.cantidad];
+        const cantidad = Number(valorCantidad);
+        let motivo = null;
+        if (!proyecto) motivo = `falta la REFERENCIA (columna ${col.referencia})`;
+        else if (!componente) motivo = `falta el COMPONENTE (columna ${col.componente})`;
+        else if (valorCantidad == null || valorCantidad === '') motivo = `falta la cantidad en ${COLUMNA_CANTIDAD_RECETA.encabezado} (columna ${col.cantidad})`;
+        else if (!Number.isFinite(cantidad)) motivo = `${COLUMNA_CANTIDAD_RECETA.encabezado} (columna ${col.cantidad}) dice "${String(valorCantidad).slice(0, 30)}" y debe ser un número`;
+        else if (cantidad <= 0) motivo = `${COLUMNA_CANTIDAD_RECETA.encabezado} (columna ${col.cantidad}) está en 0 o negativo`;
+        if (motivo) {
+            omitidas.push({ fila: f.numero, proyecto, componente, motivo, mensaje: `Fila ${f.numero}: ${motivo}` });
             continue;
         }
         const r = (recetas[proyecto] = recetas[proyecto] || {});
         r[componente] = (r[componente] || 0) + Math.round(cantidad);
     }
-    return { recetas, omitidas, filasLeidas, columnas: col };
+    return { recetas, omitidas, filasLeidas, columnas: col, encabezadosEncontrados: !!filaEnc };
 }
 
-// Admin sube el .xlsx tal cual (cuerpo binario). Reemplaza todas las recetas en una transacción.
+// Error con mensaje para el usuario (sin tecnicismos)
+class ErrorImportacion extends Error {}
+
+// Admin sube el .xlsx tal cual (cuerpo binario). Reemplaza todas las recetas en una transacción
+// y deja registro en historial_importaciones. Solo ADMIN (token de sesión firmado + rol vigente en BD).
+const MSG_ERROR_GUARDAR = 'No se pudo guardar el catálogo en la base de datos. No se hizo ningún cambio; intenta de nuevo en unos minutos.';
+
 app.post('/api/catalogo/importar', soloAdmin, express.raw({ type: () => true, limit: '15mb' }), (req, res) => {
-    if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Adjunta el archivo Excel (.xlsx)' });
+    if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Selecciona el archivo Excel (.xlsx) del Master Ingeniería.' });
+    let nombreArchivo = 'Master Ingeniería.xlsx';
+    try {
+        const h = req.get('X-Nombre-Archivo');
+        if (h) nombreArchivo = decodeURIComponent(h).replace(/[\r\n\t]/g, ' ').trim().slice(0, 255) || nombreArchivo;
+    } catch (_) { /* nombre con caracteres inválidos: se usa el genérico */ }
+
     let resultado;
     try {
         resultado = extraerRecetas(req.body);
     } catch (e) {
-        return res.status(400).json({ error: e.message });
+        const msg = e instanceof ErrorImportacion ? e.message : 'No se pudo leer el archivo. Revisa que sea el Master Ingeniería en formato .xlsx.';
+        if (!(e instanceof ErrorImportacion)) console.log(" [KPA Recetas] Error al leer Excel:", e.message);
+        return res.status(400).json({ error: msg });
     }
     const valores = [];
     for (const [proyecto, comps] of Object.entries(resultado.recetas)) {
         for (const [componente, cantidad] of Object.entries(comps)) valores.push([proyecto, componente, cantidad]);
     }
-    if (!valores.length) return res.status(400).json({ error: `No se encontraron recetas en la hoja ${HOJA_RECETAS}` });
+    if (!valores.length) {
+        const c = resultado.columnas;
+        let error = `No se encontró ninguna receta válida en la hoja ${HOJA_RECETAS}.`;
+        if (!resultado.encabezadosEncontrados) error += ` No se encontró la fila de encabezados; revisa que existan las columnas REFERENCIA (${c.referencia}), COMPONENTE (${c.componente}) y ${COLUMNA_CANTIDAD_RECETA.encabezado} (${c.cantidad}).`;
+        return res.status(400).json({
+            error,
+            omitidas: resultado.omitidas.slice(0, 20).map(o => o.mensaje),
+            total_omitidas: resultado.omitidas.length
+        });
+    }
+    const totalProyectos = Object.keys(resultado.recetas).length;
 
     db.getConnection((errCon, con) => {
-        if (errCon) return res.status(500).json({ error: errCon.message });
-        const fallar = (err) => con.rollback(() => { con.release(); res.status(500).json({ error: err.message }); });
+        if (errCon) { console.log(" [KPA Recetas]", errCon.message); return res.status(500).json({ error: MSG_ERROR_GUARDAR }); }
+        const fallar = (err) => con.rollback(() => { con.release(); console.log(" [KPA Recetas]", err.message); res.status(500).json({ error: MSG_ERROR_GUARDAR }); });
         con.beginTransaction((errTx) => {
-            if (errTx) { con.release(); return res.status(500).json({ error: errTx.message }); }
+            if (errTx) { con.release(); console.log(" [KPA Recetas]", errTx.message); return res.status(500).json({ error: MSG_ERROR_GUARDAR }); }
             con.query("DELETE FROM recetas_proyectos", (errDel) => {
                 if (errDel) return fallar(errDel);
                 con.query("INSERT INTO recetas_proyectos (proyecto, componente, cantidad_por_unidad) VALUES ?", [valores], (errIns) => {
                     if (errIns) return fallar(errIns);
-                    con.commit((errCom) => {
-                        if (errCom) return fallar(errCom);
-                        con.release();
-                        console.log(` [KPA Recetas]: ${valores.length} componentes de ${Object.keys(resultado.recetas).length} proyectos importados por ${req.adminNombre}.`);
-                        res.json({
-                            success: true,
-                            proyectos: Object.keys(resultado.recetas).length,
-                            componentes: valores.length,
-                            filas_leidas: resultado.filasLeidas,
-                            omitidas: resultado.omitidas.slice(0, 50),
-                            total_omitidas: resultado.omitidas.length,
-                            columnas: resultado.columnas
-                        });
-                    });
+                    con.query(
+                        "INSERT INTO historial_importaciones (nombre_archivo, usuario_que_importo, cantidad_proyectos, cantidad_componentes) VALUES (?, ?, ?, ?)",
+                        [nombreArchivo, req.adminNombre, totalProyectos, valores.length],
+                        (errHist) => {
+                            if (errHist) return fallar(errHist);
+                            con.commit((errCom) => {
+                                if (errCom) return fallar(errCom);
+                                con.release();
+                                console.log(` [KPA Recetas]: ${valores.length} componentes de ${totalProyectos} proyectos importados por ${req.adminNombre} (${nombreArchivo}).`);
+                                res.json({
+                                    success: true,
+                                    proyectos: totalProyectos,
+                                    componentes: valores.length,
+                                    filas_leidas: resultado.filasLeidas,
+                                    omitidas: resultado.omitidas.slice(0, 50).map(o => o.mensaje),
+                                    total_omitidas: resultado.omitidas.length,
+                                    columnas: resultado.columnas
+                                });
+                            });
+                        }
+                    );
                 });
             });
         });
     });
+});
+
+// Últimas importaciones del Master (la primera es la vigente). Solo ADMIN.
+app.get('/api/catalogo/historial', soloAdmin, (req, res) => {
+    const limite = Math.min(Math.max(parseInt(req.query.limite, 10) || 10, 1), 50);
+    db.query(
+        "SELECT id, DATE_FORMAT(fecha_hora, '%Y-%m-%d %H:%i') AS fecha_hora, nombre_archivo, usuario_que_importo, cantidad_proyectos, cantidad_componentes FROM historial_importaciones ORDER BY fecha_hora DESC, id DESC LIMIT ?",
+        [limite],
+        (err, filas) => {
+            if (err) return res.status(500).json({ error: 'No se pudo consultar el historial de importaciones.' });
+            res.json(filas || []);
+        }
+    );
 });
 
 // Componentes válidos de un proyecto según el Master (para los selectores de Entrada / Salida / Reubicación).
