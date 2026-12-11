@@ -1684,6 +1684,32 @@ body { min-height: 100dvh; }
                     <div id="previewRequerimiento" style="display: none; margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: rgba(37, 99, 235, 0.10); font-size: 13px; line-height: 1.5;"></div>
                 </form>
 
+                <!-- IMPORTAR FORECAST DESDE EL EXCEL DEL CLIENTE -->
+                <div style="margin-bottom: 25px; padding: 14px 16px; border: 1px dashed var(--border-color); border-radius: 12px;">
+                    <div style="font-weight: 800; font-size: 13px; margin-bottom: 6px;">Importar Forecast desde Excel</div>
+                    <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">Sube el Excel del cliente. El sistema intentará leer las columnas de Proyecto y Cantidad. Si tu Excel tiene otro formato, avísale al administrador.</div>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 12px;">
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label for="importForecastCliente">Cliente:</label>
+                            <input type="text" id="importForecastCliente" placeholder="Si el Excel no lo trae" maxlength="120" oninput="this.value = this.value.toUpperCase()">
+                        </div>
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label for="importForecastFecha">Fecha de entrega:</label>
+                            <input type="date" id="importForecastFecha">
+                        </div>
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label for="importForecastPlanta">Planta / Destino:</label>
+                            <input type="text" id="importForecastPlanta" list="listaPlantasForecast" placeholder="Opcional" maxlength="50" oninput="this.value = this.value.toUpperCase()">
+                        </div>
+                    </div>
+                    <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">Si el Excel trae su propia fecha de entrega o el nombre del cliente se usan los del Excel. La fecha y el cliente de aquí se usan en los renglones que no los traen.</div>
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+                        <input type="file" id="archivoForecast" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="flex: 1; min-width: 220px;">
+                        <button type="button" id="btnImportarForecast" onclick="importarForecastExcel()" style="padding: 12px 18px; border-radius: 10px; font-weight: 800; background: var(--kpa-blue); color: #fff; border: none; cursor: pointer;">Importar Forecast desde Excel</button>
+                    </div>
+                    <div id="statusImportForecast" style="margin-top: 12px; font-size: 13px; font-weight: 700; display: none; padding: 12px 14px; border-radius: 10px;"></div>
+                </div>
+
                 <!-- REQUERIMIENTO DE LOS FORECAST ACTIVOS CONTRA EL INVENTARIO WIP -->
                 <div style="margin-bottom: 22px;">
                     <div style="font-weight: 800; font-size: 14px; margin-bottom: 4px;">Requerimiento de componentes</div>
@@ -3980,12 +4006,14 @@ document.addEventListener('click', (e) => {
             if (lista) lista.innerHTML = '';
             const tbody = document.getElementById('tablaForecastBody');
             if (tbody) tbody.innerHTML = '';
-            ['alertasForecastInventario', 'alertasRequerimiento', 'desgloseRequerimiento', 'previewRequerimiento', 'statusRecetas', 'resumenRecetas', 'ultimaImportacion', 'tablaHistorialImportaciones'].forEach(id => {
+            ['alertasForecastInventario', 'alertasRequerimiento', 'desgloseRequerimiento', 'previewRequerimiento', 'statusRecetas', 'statusImportForecast', 'resumenRecetas', 'ultimaImportacion', 'tablaHistorialImportaciones'].forEach(id => {
                 const el = document.getElementById(id);
                 if (el) el.innerHTML = '';
             });
-            const status = document.getElementById('statusRecetas');
-            if (status) status.style.display = 'none';
+            ['statusRecetas', 'statusImportForecast'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.style.display = 'none';
+            });
             const tab = document.getElementById('tab-planeacion');
             const tabCat = document.getElementById('tab-catalogo');
             if ((tab && tab.classList.contains('active')) || (tabCat && tabCat.classList.contains('active'))) cambiarPestana('operacion', document.querySelector('.nav-tabs .tab-btn'));
@@ -4148,8 +4176,8 @@ document.addEventListener('click', (e) => {
             cargarHistorialImportaciones();
         }
 
-        function mostrarStatusRecetas(tipo, html) {
-            const status = document.getElementById('statusRecetas');
+        function mostrarStatusRecetas(tipo, html, idStatus = 'statusRecetas') {
+            const status = document.getElementById(idStatus);
             if (!status) return;
             const estilos = {
                 ok: ['rgba(16, 185, 129, 0.12)', 'var(--kpa-green)'],
@@ -4249,6 +4277,58 @@ document.addEventListener('click', (e) => {
             }
         }
 
+        // Importa el Excel de forecast del cliente (Planeación, solo ADMIN)
+        async function importarForecastExcel() {
+            const mostrar = (tipo, html) => mostrarStatusRecetas(tipo, html, 'statusImportForecast');
+            const archivo = document.getElementById('archivoForecast').files[0];
+            if (!esAdminActivo()) { mostrar('error', 'Acceso restringido a administradores.'); return; }
+            if (!archivo) { mostrar('error', 'Selecciona el archivo Excel (.xlsx) del cliente.'); return; }
+            if (!/\.xlsx$/i.test(archivo.name)) { mostrar('error', 'El archivo debe ser un Excel con extensión .xlsx. Si es .xls o .csv, ábrelo en Excel y guárdalo como libro de Excel (.xlsx).'); return; }
+            const btn = document.getElementById('btnImportarForecast');
+            btn.disabled = true;
+            mostrar('info', 'Leyendo el Excel del cliente');
+            try {
+                if (!usuarioActual.token) throw new Error('Cierra sesión y vuelve a entrar como administrador para importar el forecast.');
+                const res = await fetch(`${API_URL}/api/forecast/importar`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/octet-stream',
+                        'Authorization': `Bearer ${usuarioActual.token}`,
+                        'X-Nombre-Archivo': encodeURIComponent(archivo.name),
+                        'X-Forecast-Cliente': encodeURIComponent(document.getElementById('importForecastCliente').value.trim()),
+                        'X-Forecast-Fecha': encodeURIComponent(document.getElementById('importForecastFecha').value),
+                        'X-Forecast-Planta': encodeURIComponent(document.getElementById('importForecastPlanta').value.trim())
+                    },
+                    body: archivo
+                });
+                const r = await res.json().catch(() => ({}));
+                if (res.status === 401) throw new Error('Tu sesión de administrador expiró. Cierra sesión y vuelve a entrar.');
+                if (res.status === 413) throw new Error('El archivo es demasiado grande (máximo 15 MB).');
+                const fmt = (n) => Number(n || 0).toLocaleString('es-MX');
+                const c = r.columnas;
+                const detalleColumnas = c ? `<div style="margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--text-muted);">Hoja ${escaparHtmlForecast(c.hoja)}${c.fila_encabezados ? `, encabezados en la fila ${c.fila_encabezados}` : ''}. Proyecto: ${escaparHtmlForecast(c.proyecto)}.${c.cantidad ? ` Cantidad: ${escaparHtmlForecast(c.cantidad)}.` : ''}${c.fecha ? ` Fecha: ${escaparHtmlForecast(c.fecha)}.` : ' Fecha: la que escribiste arriba.'}${c.cliente ? ` Cliente: ${escaparHtmlForecast(c.cliente)}.` : ''}</div>` : '';
+                if (!res.ok) {
+                    mostrar('error', escaparHtmlForecast(r.error || 'No se pudo procesar el Excel. Intenta de nuevo.') + detalleColumnas + listaFilasConProblema(r.omitidas, r.total_omitidas));
+                    return;
+                }
+                let html = `Se importaron ${fmt(r.importados)} proyectos al Forecast.`;
+                if (r.duplicados) html += `<div style="margin-top: 8px; font-weight: 600;">${r.duplicados === 1 ? '1 renglón ya estaba registrado igual y no se duplicó.' : `${fmt(r.duplicados)} renglones ya estaban registrados igual y no se duplicaron.`}</div>`;
+                if (r.no_encontrados && r.no_encontrados.length) {
+                    html += `<div style="margin-top: 8px; color: var(--warning);">Proyecto no encontrado en el Master: ${r.no_encontrados.slice(0, 15).map(escaparHtmlForecast).join(', ')}${r.no_encontrados.length > 15 ? ` y ${r.no_encontrados.length - 15} más` : ''}. Se guardaron con esa nota; no tendrán desglose de componentes hasta que estén en el Master.</div>`;
+                }
+                if (r.total_omitidas) {
+                    html += `<div style="margin-top: 8px; color: var(--warning);">${r.total_omitidas === 1 ? 'Se omitió 1 renglón. Corrígelo' : `Se omitieron ${fmt(r.total_omitidas)} renglones. Corrígelos`} en el Excel y vuelve a importar:</div>` + listaFilasConProblema(r.omitidas, r.total_omitidas);
+                }
+                mostrar('ok', html + detalleColumnas);
+                document.getElementById('archivoForecast').value = '';
+                cargarForecast();
+            } catch (e) {
+                mostrar('error', escaparHtmlForecast(e.message === 'Failed to fetch' ? 'No hay conexión con el servidor. Revisa la red e intenta de nuevo.' : e.message));
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
         async function cargarForecast() {
             cargarRequerimientos();
             const tbody = document.getElementById('tablaForecastBody');
@@ -4265,7 +4345,7 @@ document.addEventListener('click', (e) => {
                     <tr>
                         <td>${f.id}</td>
                         <td>${escaparHtmlForecast(f.cliente)}</td>
-                        <td>${escaparHtmlForecast(f.proyecto)}</td>
+                        <td>${escaparHtmlForecast(f.proyecto)}${f.nota ? `<div style="font-size: 11px; font-weight: 700; color: var(--warning); margin-top: 2px;">${escaparHtmlForecast(f.nota)}</div>` : ''}</td>
                         <td>${Number(f.cantidad).toLocaleString('es-MX')}</td>
                         <td>${escaparHtmlForecast(formatearFechaForecast(f.fecha_entrega))}</td>
                         <td>${escaparHtmlForecast(f.planta || 'N/A')}</td>

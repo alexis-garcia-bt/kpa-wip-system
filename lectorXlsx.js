@@ -53,13 +53,13 @@ const textoDeNodo = (xml) => {
     return desescapar(t);
 };
 
-function leerHojaXlsx(buffer, nombreHoja) {
+// Abre el libro y regresa { hojas: [{ nombre, rid }], leerFilas(hoja) }
+function abrirLibro(buffer) {
     const leer = leerZip(buffer);
     const libro = leer('xl/workbook.xml');
     const rels = leer('xl/_rels/workbook.xml.rels');
     if (!libro || !rels) throw new Error('El archivo no es un Excel .xlsx válido');
 
-    const buscado = String(nombreHoja).trim().toUpperCase();
     const hojas = [];
     libro.replace(/<sheet\b[^>]*>/g, (tag) => {
         const nombre = (tag.match(/\bname="([^"]*)"/) || [])[1];
@@ -67,45 +67,67 @@ function leerHojaXlsx(buffer, nombreHoja) {
         if (nombre) hojas.push({ nombre: desescapar(nombre), rid });
         return '';
     });
-    const hoja = hojas.find(h => h.nombre.trim().toUpperCase() === buscado);
-    if (!hoja) throw new Error(`No se encontró la hoja '${nombreHoja}'. Hojas del archivo: ${hojas.map(h => h.nombre).join(', ')}`);
 
-    let destino = null;
-    rels.replace(/<Relationship\b[^>]*>/g, (tag) => {
-        if ((tag.match(/\bId="([^"]*)"/) || [])[1] === hoja.rid) destino = (tag.match(/\bTarget="([^"]*)"/) || [])[1];
-        return '';
-    });
-    if (!destino) throw new Error(`No se pudo ubicar la hoja '${nombreHoja}' dentro del archivo`);
-    const rutaHoja = destino.startsWith('/') ? destino.slice(1) : `xl/${destino.replace(/^\.\//, '')}`;
-    const xmlHoja = leer(rutaHoja);
-    if (!xmlHoja) throw new Error(`No se pudo leer la hoja '${nombreHoja}'`);
+    let compartidos = null;
+    const cargarCompartidos = () => {
+        if (compartidos) return compartidos;
+        compartidos = [];
+        const xmlCompartidos = leer('xl/sharedStrings.xml');
+        if (xmlCompartidos) xmlCompartidos.replace(/<si>([\s\S]*?)<\/si>/g, (_, si) => { compartidos.push(textoDeNodo(si)); return ''; });
+        return compartidos;
+    };
 
-    const compartidos = [];
-    const xmlCompartidos = leer('xl/sharedStrings.xml');
-    if (xmlCompartidos) xmlCompartidos.replace(/<si>([\s\S]*?)<\/si>/g, (_, si) => { compartidos.push(textoDeNodo(si)); return ''; });
-
-    const filas = [];
-    xmlHoja.replace(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g, (_, attrs, contenido) => {
-        const numero = Number((attrs.match(/\br="(\d+)"/) || [])[1]);
-        const celdas = {};
-        (contenido || '').replace(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g, (__, cAttrs, cCont) => {
-            const ref = (cAttrs.match(/\br="([A-Z]+)\d+"/) || [])[1];
-            if (!ref || !cCont) return '';
-            const tipo = (cAttrs.match(/\bt="([^"]*)"/) || [])[1] || 'n';
-            const v = (cCont.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
-            let valor = null;
-            if (tipo === 's') valor = v != null ? (compartidos[Number(v)] ?? null) : null;
-            else if (tipo === 'inlineStr') valor = textoDeNodo(cCont);
-            else if (tipo === 'str' || tipo === 'e') valor = v != null ? desescapar(v) : null;
-            else if (tipo === 'b') valor = v === '1';
-            else valor = v != null && v !== '' ? Number(v) : null;
-            if (valor !== null && valor !== '') celdas[ref] = valor;
+    const leerFilas = (hoja) => {
+        let destino = null;
+        rels.replace(/<Relationship\b[^>]*>/g, (tag) => {
+            if ((tag.match(/\bId="([^"]*)"/) || [])[1] === hoja.rid) destino = (tag.match(/\bTarget="([^"]*)"/) || [])[1];
             return '';
         });
-        if (numero) filas.push({ numero, celdas });
-        return '';
-    });
-    return filas;
+        if (!destino) throw new Error(`No se pudo ubicar la hoja '${hoja.nombre}' dentro del archivo`);
+        const rutaHoja = destino.startsWith('/') ? destino.slice(1) : `xl/${destino.replace(/^\.\//, '')}`;
+        const xmlHoja = leer(rutaHoja);
+        if (!xmlHoja) throw new Error(`No se pudo leer la hoja '${hoja.nombre}'`);
+        const textos = cargarCompartidos();
+
+        const filas = [];
+        xmlHoja.replace(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g, (_, attrs, contenido) => {
+            const numero = Number((attrs.match(/\br="(\d+)"/) || [])[1]);
+            const celdas = {};
+            (contenido || '').replace(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g, (__, cAttrs, cCont) => {
+                const ref = (cAttrs.match(/\br="([A-Z]+)\d+"/) || [])[1];
+                if (!ref || !cCont) return '';
+                const tipo = (cAttrs.match(/\bt="([^"]*)"/) || [])[1] || 'n';
+                const v = (cCont.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
+                let valor = null;
+                if (tipo === 's') valor = v != null ? (textos[Number(v)] ?? null) : null;
+                else if (tipo === 'inlineStr') valor = textoDeNodo(cCont);
+                else if (tipo === 'str' || tipo === 'e') valor = v != null ? desescapar(v) : null;
+                else if (tipo === 'b') valor = v === '1';
+                else valor = v != null && v !== '' ? Number(v) : null;
+                if (valor !== null && valor !== '') celdas[ref] = valor;
+                return '';
+            });
+            if (numero) filas.push({ numero, celdas });
+            return '';
+        });
+        return filas;
+    };
+
+    return { hojas, leerFilas };
 }
 
-module.exports = { leerHojaXlsx };
+function leerHojaXlsx(buffer, nombreHoja) {
+    const { hojas, leerFilas } = abrirLibro(buffer);
+    const buscado = String(nombreHoja).trim().toUpperCase();
+    const hoja = hojas.find(h => h.nombre.trim().toUpperCase() === buscado);
+    if (!hoja) throw new Error(`No se encontró la hoja '${nombreHoja}'. Hojas del archivo: ${hojas.map(h => h.nombre).join(', ')}`);
+    return leerFilas(hoja);
+}
+
+// Todas las hojas del libro, en orden: [{ nombre, filas }]
+function leerLibroXlsx(buffer) {
+    const { hojas, leerFilas } = abrirLibro(buffer);
+    return hojas.map(h => ({ nombre: h.nombre, filas: leerFilas(h) }));
+}
+
+module.exports = { leerHojaXlsx, leerLibroXlsx };
