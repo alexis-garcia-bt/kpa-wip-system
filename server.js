@@ -675,12 +675,15 @@ function textoMovimientoEliminado(id, fila, comps, usuario) {
 }
 
 function textoPersonal(accion, datos, usuario) {
-    const lineas = [accion === 'ALTA' ? '<b>NUEVO OPERADOR</b>' : '<b>OPERADOR ELIMINADO</b>'];
+    const titulos = { ALTA: '<b>NUEVO OPERADOR</b>', BAJA: '<b>OPERADOR ELIMINADO</b>', EDICION: '<b>OPERADOR EDITADO</b>' };
+    const lineas = [titulos[accion] || titulos.BAJA];
     if (datos && datos.id != null) lineas.push(`<b>ID:</b> #${escaparHtml(datos.id)}`);
     lineas.push(`<b>Nombre:</b> ${escaparHtml((datos && datos.nombre) || 'N/A')}`);
     lineas.push(`<b>Rol:</b> ${escaparHtml((datos && datos.rol) || 'N/A')}`);
     if (datos && datos.turno) lineas.push(`<b>Turno:</b> ${escaparHtml(datos.turno)}`);
-    lineas.push(`<b>${accion === 'ALTA' ? 'Registrado' : 'Eliminado'} por:</b> ${escaparHtml(usuario)}`);
+    if (accion === 'EDICION' && datos && datos.pinCambiado) lineas.push('<b>PIN:</b> actualizado');
+    const verbos = { ALTA: 'Registrado', BAJA: 'Eliminado', EDICION: 'Editado' };
+    lineas.push(`<b>${verbos[accion] || 'Eliminado'} por:</b> ${escaparHtml(usuario)}`);
     return lineas.join('\n');
 }
 
@@ -1262,7 +1265,9 @@ app.get('/api/personal', (req, res) => {
     last_seen: op.last_seen || null
 }));
 
-        res.json(operadoresMapeados.length > 0 ? operadoresMapeados : operadoresCompletos);
+        // Le dice al frontend que la lista es la real (no la de respaldo) para validar sesiones guardadas
+        res.set('X-Personal-Origen', 'bd');
+        res.json(operadoresMapeados);
     });
 });
 
@@ -1705,10 +1710,14 @@ app.post('/api/sesion', (req, res) => {
         const pinBD = String(op.pin || op.password || '').trim().toUpperCase();
         const pinValido = pinBD || nombre.split(' ').pop();
         const ok = pin === pinValido || (nombre.includes('ALEXIS GARCIA') && pin === '1397');
-        if (!ok) return res.status(401).json({ error: 'Credenciales inválidas' });
         const rol = String(op.rol || op.tipo || '').toUpperCase().trim();
+        if (!ok) {
+            registrarAcceso(req, { nombre, rol, tipo: 'PIN INCORRECTO' });
+            return res.status(401).json({ error: 'Credenciales inválidas' });
+        }
         const token = firmarToken({ nombre, rol, exp: Date.now() + DURACION_TOKEN_MS });
-        res.json({ token, rol });
+        res.json({ token, rol, super_admin: esSuperAdmin(nombre) });
+        registrarAcceso(req, { nombre, rol, tipo: 'INICIO DE SESION' });
     });
 });
 
@@ -1727,6 +1736,173 @@ const soloAdmin = (req, res, next) => {
         next();
     });
 };
+
+// ======================================================================
+// SUPER ADMIN + AUDITORÍA DE ACCESO (logs_acceso)
+// ======================================================================
+// El Super Admin es el administrador principal (Alexis). No hay un rol SUPER_ADMIN en la BD:
+// se identifica por nombre (mismo criterio que el frontend) y además debe tener rol ADMIN vigente.
+// Se puede cambiar con la variable de entorno SUPER_ADMIN_NOMBRE.
+const SUPER_ADMIN_NOMBRE = normalizarNombre(process.env.SUPER_ADMIN_NOMBRE || 'ALEXIS GARCIA');
+const esSuperAdmin = (nombre) => !!SUPER_ADMIN_NOMBRE && normalizarNombre(nombre).includes(SUPER_ADMIN_NOMBRE);
+
+const soloSuperAdmin = (req, res, next) => {
+    soloAdmin(req, res, () => {
+        if (!esSuperAdmin(req.adminNombre)) return res.status(403).json({ error: 'Acceso restringido al Super Admin.' });
+        next();
+    });
+};
+
+db.query(`
+    CREATE TABLE IF NOT EXISTS logs_acceso (
+        id           INT AUTO_INCREMENT PRIMARY KEY,
+        nombre       VARCHAR(120) NOT NULL,
+        rol          VARCHAR(30)  NULL,
+        tipo         VARCHAR(30)  NOT NULL,
+        dispositivo  VARCHAR(60)  NULL,
+        navegador    VARCHAR(60)  NULL,
+        modo         VARCHAR(30)  NULL,
+        ip           VARCHAR(64)  NULL,
+        user_agent   VARCHAR(512) NULL,
+        fecha        DATETIME     NOT NULL,
+        INDEX idx_logs_acceso_fecha (fecha),
+        INDEX idx_logs_acceso_nombre (nombre)
+    )
+`, (err) => {
+    if (err) console.error(' [KPA Auditoría]: No se pudo crear logs_acceso:', err.message);
+});
+
+// Lee el user-agent y lo traduce a algo legible (celular, PC, Android, iOS y navegador)
+function describirUserAgent(ua) {
+    const t = String(ua || '');
+    let dispositivo = 'Desconocido';
+    if (/iPhone|iPod/i.test(t)) dispositivo = 'iPhone (iOS)';
+    else if (/iPad/i.test(t)) dispositivo = 'iPad (iOS)';
+    else if (/Android/i.test(t)) dispositivo = /Mobile/i.test(t) ? 'Celular Android' : 'Tablet Android';
+    else if (/CrOS/i.test(t)) dispositivo = 'Chromebook';
+    else if (/Windows/i.test(t)) dispositivo = 'PC Windows';
+    else if (/Macintosh|Mac OS X/i.test(t)) dispositivo = 'Mac';
+    else if (/Linux/i.test(t)) dispositivo = 'PC Linux';
+
+    let navegador = 'Otro';
+    if (/Edg(e|A|iOS)?\//i.test(t)) navegador = 'Edge';
+    else if (/OPR\/|Opera/i.test(t)) navegador = 'Opera';
+    else if (/SamsungBrowser/i.test(t)) navegador = 'Samsung Internet';
+    else if (/CriOS|Chrome\//i.test(t)) navegador = 'Chrome';
+    else if (/FxiOS|Firefox\//i.test(t)) navegador = 'Firefox';
+    else if (/Safari\//i.test(t)) navegador = 'Safari';
+    return { dispositivo, navegador };
+}
+
+// IP real del cliente: Render pasa la original en X-Forwarded-For (la primera de la lista)
+function ipDeSolicitud(req) {
+    const reenviada = String(req.get('X-Forwarded-For') || '').split(',')[0].trim();
+    const ip = reenviada || (req.socket && req.socket.remoteAddress) || '';
+    return ip.replace(/^::ffff:/, '').slice(0, 64) || null;
+}
+
+// Guarda un registro de acceso. Nunca bloquea ni rompe el login: si falla, solo se anota en el log.
+function registrarAcceso(req, { nombre, rol, tipo }) {
+    if (!db || !estaConectado || !nombre) return;
+    const ua = String(req.get('User-Agent') || '').slice(0, 512);
+    const { dispositivo, navegador } = describirUserAgent(ua);
+    const modo = req.body && req.body.app_instalada === true ? 'App instalada' : 'Navegador';
+    db.query(
+        "INSERT INTO logs_acceso (nombre, rol, tipo, dispositivo, navegador, modo, ip, user_agent, fecha) VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())",
+        [String(nombre).slice(0, 120), rol ? String(rol).slice(0, 30) : null, tipo, dispositivo, navegador, modo, ipDeSolicitud(req), ua || null],
+        (err) => { if (err) console.error(' [KPA Auditoría]: No se pudo registrar el acceso:', err.message); }
+    );
+}
+
+// Sesión recordada en el celular: se registra al abrir la app con un token válido.
+// Para no llenar la tabla, solo una vez cada 30 min por usuario y dispositivo.
+app.post('/api/sesion/reanudar', (req, res) => {
+    const auth = req.get('Authorization') || '';
+    const datos = leerToken(auth.startsWith('Bearer ') ? auth.slice(7).trim() : '');
+    if (!datos) return res.status(401).json({ error: 'Sesión no válida' });
+    res.json({ ok: true, super_admin: esSuperAdmin(datos.nombre) });
+    if (!db || !estaConectado) return;
+    const ua = String(req.get('User-Agent') || '').slice(0, 512);
+    db.query(
+        "SELECT id FROM logs_acceso WHERE nombre = ? AND tipo = 'SESION RECORDADA' AND user_agent <=> ? AND fecha >= (UTC_TIMESTAMP() - INTERVAL 30 MINUTE) LIMIT 1",
+        [datos.nombre, ua || null],
+        (err, filas) => {
+            if (err || (filas && filas.length)) return;
+            registrarAcceso(req, { nombre: datos.nombre, rol: datos.rol, tipo: 'SESION RECORDADA' });
+        }
+    );
+});
+
+// Tabla de auditoría. Solo el Super Admin.
+app.get('/api/auditoria/accesos', soloSuperAdmin, (req, res) => {
+    const limite = Math.min(Math.max(parseInt(req.query.limite, 10) || 200, 1), 1000);
+    db.query(
+        "SELECT id, nombre, rol, tipo, dispositivo, navegador, modo, ip, user_agent, DATE_FORMAT(fecha, '%Y-%m-%dT%H:%i:%sZ') AS fecha FROM logs_acceso ORDER BY fecha DESC, id DESC LIMIT ?",
+        [limite],
+        (err, filas) => {
+            if (err) return res.status(500).json({ error: 'No se pudo consultar la auditoría de acceso.' });
+            res.json(filas || []);
+        }
+    );
+});
+
+// Edición rápida de nombre y PIN desde Contacto. Solo el Super Admin.
+app.put('/api/personal/:id', soloSuperAdmin, (req, res) => {
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID no válido' });
+    const nombreNuevo = req.body && req.body.nombre != null ? normalizarNombre(req.body.nombre) : null;
+    const pinNuevo = req.body && req.body.pin != null ? String(req.body.pin).trim().toUpperCase() : null;
+    if (!nombreNuevo && !pinNuevo) return res.status(400).json({ error: 'No hay cambios que guardar' });
+    if (nombreNuevo && (nombreNuevo.length < 3 || nombreNuevo.length > 60 || !/^[A-ZÁÉÍÓÚÜÑ ]+$/.test(nombreNuevo))) {
+        return res.status(400).json({ error: 'El nombre solo puede llevar letras y espacios (3 a 60 caracteres)' });
+    }
+    if (pinNuevo !== null && (pinNuevo.length < 1 || pinNuevo.length > 15 || /\s/.test(pinNuevo))) {
+        return res.status(400).json({ error: 'El PIN debe tener de 1 a 15 caracteres sin espacios' });
+    }
+
+    buscarFilaPorId('operadores', 'id_operador', id, (fila) => {
+        if (!fila) return res.status(404).json({ error: 'No se encontró al operador' });
+        const colId = fila.id_operador !== undefined ? 'id_operador' : 'id';
+        const nombreActual = normalizarNombre(fila.nombre || fila.nombre_operador);
+        const colNombre = fila.nombre !== undefined ? 'nombre' : 'nombre_operador';
+        const colPin = fila.pin !== undefined ? 'pin' : (fila.password !== undefined ? 'password' : 'pin');
+
+        const cambiaNombre = nombreNuevo && nombreNuevo !== nombreActual;
+        if (cambiaNombre && esSuperAdmin(nombreActual)) {
+            return res.status(400).json({ error: 'El nombre del Super Admin no se puede cambiar desde aquí' });
+        }
+        if (cambiaNombre && esSuperAdmin(nombreNuevo)) {
+            return res.status(400).json({ error: 'Ese nombre está reservado para el Super Admin' });
+        }
+
+        const guardar = () => {
+            const sets = [];
+            const valores = [];
+            if (cambiaNombre) { sets.push(`${colNombre} = ?`); valores.push(nombreNuevo); }
+            if (pinNuevo !== null) { sets.push(`${colPin} = ?`); valores.push(pinNuevo); }
+            if (!sets.length) return res.json({ success: true, sin_cambios: true });
+            valores.push(id);
+            db.query(`UPDATE operadores SET ${sets.join(', ')} WHERE ${colId} = ?`, valores, (err) => {
+                if (err) return res.status(500).json({ error: 'No se pudo guardar el cambio' });
+                res.json({ success: true, nombre: cambiaNombre ? nombreNuevo : nombreActual });
+                avisarTelegram(() => textoPersonal('EDICION', {
+                    id,
+                    nombre: cambiaNombre ? `${nombreActual} (ahora ${nombreNuevo})` : nombreActual,
+                    rol: fila.rol || fila.tipo,
+                    pinCambiado: pinNuevo !== null
+                }, `${req.adminNombre} (SUPER ADMIN)`));
+            });
+        };
+
+        if (!cambiaNombre) return guardar();
+        // El login es por nombre: no puede haber dos operadores con el mismo
+        db.query(`SELECT ${colId} AS id FROM operadores WHERE UPPER(TRIM(${colNombre})) = ? AND ${colId} <> ? LIMIT 1`, [nombreNuevo, id], (err, filas) => {
+            if (err) return res.status(500).json({ error: 'No se pudo validar el nombre' });
+            if (filas && filas.length) return res.status(409).json({ error: 'Ya existe un operador con ese nombre' });
+            guardar();
+        });
+    });
+});
 
 db.query(`
     CREATE TABLE IF NOT EXISTS forecast_clientes (
