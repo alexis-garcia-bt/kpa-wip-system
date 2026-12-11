@@ -1784,7 +1784,13 @@ db.query(`
         INDEX idx_logs_acceso_nombre (nombre)
     )
 `, (err) => {
-    if (err) console.error(' [KPA Auditoría]: No se pudo crear logs_acceso:', err.message);
+    if (err) return console.error(' [KPA Auditoría]: No se pudo crear logs_acceso:', err.message);
+    // Ubicación aproximada por IP (ciudad, estado y proveedor de internet)
+    [['ciudad', 'VARCHAR(80)'], ['region', 'VARCHAR(80)'], ['isp', 'VARCHAR(120)']].forEach(([col, tipo]) => {
+        db.query(`ALTER TABLE logs_acceso ADD COLUMN ${col} ${tipo} NULL`, (errAlt) => {
+            if (errAlt && errAlt.code !== 'ER_DUP_FIELDNAME') console.error(` [KPA Auditoría]: No se pudo agregar ${col}:`, errAlt.message);
+        });
+    });
 });
 
 // Lee el user-agent y lo traduce a algo legible (celular, PC, Android, iOS y navegador)
@@ -1822,11 +1828,68 @@ function registrarAcceso(req, { nombre, rol, tipo }) {
     const ua = String(req.get('User-Agent') || '').slice(0, 512);
     const { dispositivo, navegador } = describirUserAgent(ua);
     const modo = req.body && req.body.app_instalada === true ? 'App instalada' : 'Navegador';
+    const ip = ipDeSolicitud(req);
     db.query(
         "INSERT INTO logs_acceso (nombre, rol, tipo, dispositivo, navegador, modo, ip, user_agent, fecha) VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())",
-        [String(nombre).slice(0, 120), rol ? String(rol).slice(0, 30) : null, tipo, dispositivo, navegador, modo, ipDeSolicitud(req), ua || null],
-        (err) => { if (err) console.error(' [KPA Auditoría]: No se pudo registrar el acceso:', err.message); }
+        [String(nombre).slice(0, 120), rol ? String(rol).slice(0, 30) : null, tipo, dispositivo, navegador, modo, ip, ua || null],
+        (err, r) => {
+            if (err) return console.error(' [KPA Auditoría]: No se pudo registrar el acceso:', err.message);
+            // La ubicación se busca después de guardar: el login nunca espera a la API externa
+            if (r && r.insertId) completarUbicacionAcceso(r.insertId, ip);
+        }
     );
+}
+
+// ---------- Geolocalización aproximada por IP (ip-api.com) ----------
+// Se consulta en segundo plano y se guarda en el registro unos segundos después.
+// IPs privadas o de la red local no se consultan. Si la API falla o tarda, queda 'Desconocido'.
+const UBICACION_DESCONOCIDA = { ciudad: 'Desconocido', region: 'Desconocido', isp: 'Desconocido' };
+const cacheUbicacion = new Map(); // ip -> { datos, vence }
+const DURACION_CACHE_UBICACION_MS = 12 * 60 * 60 * 1000;
+
+function esIpPrivada(ip) {
+    const t = String(ip || '').trim().toLowerCase();
+    if (!t || t === '::1' || t === 'localhost') return true;
+    if (t.includes(':')) return /^(fc|fd|fe80)/.test(t); // IPv6 local
+    const p = t.split('.').map(Number);
+    if (p.length !== 4 || p.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+    return p[0] === 10 || p[0] === 127 || p[0] === 0
+        || (p[0] === 172 && p[1] >= 16 && p[1] <= 31)
+        || (p[0] === 192 && p[1] === 168)
+        || (p[0] === 169 && p[1] === 254)
+        || (p[0] === 100 && p[1] >= 64 && p[1] <= 127); // red compartida del operador (CGNAT)
+}
+
+async function buscarUbicacionIp(ip) {
+    if (esIpPrivada(ip)) return UBICACION_DESCONOCIDA;
+    const guardada = cacheUbicacion.get(ip);
+    if (guardada && guardada.vence > Date.now()) return guardada.datos;
+    try {
+        const res = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,city,regionName,isp&lang=es`,
+            { signal: AbortSignal.timeout(5000) });
+        if (!res.ok) return UBICACION_DESCONOCIDA; // 429 = límite de 45 consultas por minuto
+        const d = await res.json();
+        if (!d || d.status !== 'success') return UBICACION_DESCONOCIDA;
+        const datos = {
+            ciudad: String(d.city || 'Desconocido').slice(0, 80),
+            region: String(d.regionName || 'Desconocido').slice(0, 80),
+            isp: String(d.isp || 'Desconocido').slice(0, 120)
+        };
+        cacheUbicacion.set(ip, { datos, vence: Date.now() + DURACION_CACHE_UBICACION_MS });
+        if (cacheUbicacion.size > 500) cacheUbicacion.delete(cacheUbicacion.keys().next().value);
+        return datos;
+    } catch {
+        return UBICACION_DESCONOCIDA;
+    }
+}
+
+function completarUbicacionAcceso(idRegistro, ip) {
+    buscarUbicacionIp(ip).then((u) => {
+        if (!db || !estaConectado) return;
+        db.query("UPDATE logs_acceso SET ciudad = ?, region = ?, isp = ? WHERE id = ?", [u.ciudad, u.region, u.isp, idRegistro], (err) => {
+            if (err) console.error(' [KPA Auditoría]: No se pudo guardar la ubicación:', err.message);
+        });
+    }).catch(() => {});
 }
 
 // Sesión recordada en el celular: se registra al abrir la app con un token válido.
@@ -1852,7 +1915,7 @@ app.post('/api/sesion/reanudar', (req, res) => {
 app.get('/api/auditoria/accesos', soloSuperAdmin, (req, res) => {
     const limite = Math.min(Math.max(parseInt(req.query.limite, 10) || 200, 1), 1000);
     db.query(
-        "SELECT id, nombre, rol, tipo, dispositivo, navegador, modo, ip, user_agent, DATE_FORMAT(fecha, '%Y-%m-%dT%H:%i:%sZ') AS fecha FROM logs_acceso ORDER BY fecha DESC, id DESC LIMIT ?",
+        "SELECT id, nombre, rol, tipo, dispositivo, navegador, modo, ip, ciudad, region, isp, user_agent, DATE_FORMAT(fecha, '%Y-%m-%dT%H:%i:%sZ') AS fecha FROM logs_acceso ORDER BY fecha DESC, id DESC LIMIT ?",
         [limite],
         (err, filas) => {
             if (err) return res.status(500).json({ error: 'No se pudo consultar la auditoría de acceso.' });
