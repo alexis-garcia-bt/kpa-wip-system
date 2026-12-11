@@ -319,11 +319,9 @@
             display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px;
             background: var(--bg-card); border: 1px solid var(--border-color); min-width: 0;
         }
-        .en-linea-item.super { border-color: rgba(251, 191, 36, 0.55); background: rgba(251, 191, 36, 0.07); }
         .en-linea-item .dot-online { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; background: var(--kpa-green); }
         .en-linea-nombre { font-weight: 800; color: var(--text-main); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .en-linea-rol { font-size: 10.5px; font-weight: 800; letter-spacing: 0.5px; color: var(--text-muted); text-transform: uppercase; }
-        .en-linea-rol.super { color: var(--warning); }
         .en-linea-vacio { color: var(--text-muted); font-size: 13px; padding: 6px 2px; }
 
         /* Auditoría de acceso */
@@ -1831,12 +1829,12 @@ body { min-height: 100dvh; }
             </div>
         </div>
 
-       <!-- PESTAÑA AUDITORÍA DE ACCESO (SOLO SUPER ADMIN) -->
+       <!-- PESTAÑA AUDITORÍA DE ACCESO (SOLO ADMIN 1) -->
         <div id="tab-auditoria" class="tab-content">
             <div class="card">
                 <h2>
                     <span>Auditoría de Acceso · Dispositivos</span>
-                    <span style="font-size: 11px; color: var(--warning); background: rgba(251, 191, 36, 0.15); padding: 4px 10px; border-radius: 20px;">Solo Super Admin</span>
+                    <span style="font-size: 11px; color: var(--warning); background: rgba(251, 191, 36, 0.15); padding: 4px 10px; border-radius: 20px;">Solo Admin 1</span>
                 </h2>
                 <p style="color: var(--text-muted); font-size: 13px; margin: 0 0 18px 0;">
                     Cada inicio de sesión guarda el dispositivo, el navegador, la IP y la fecha y hora (hora del centro de México).
@@ -2008,7 +2006,7 @@ body { min-height: 100dvh; }
             </div>
         </div>
     </div>
-    <!-- VENTANA EDITAR PERSONAL (SOLO SUPER ADMIN, DESDE PERSONAL & ACCESOS) -->
+    <!-- VENTANA EDITAR PERSONAL (SOLO ADMIN 1, DESDE PERSONAL & ACCESOS) -->
     <div id="modalEditarPersonal" class="modal-rack-overlay" style="display: none;" onclick="cerrarModalEditarPersonal(event)">
         <div class="modal-rack-content" onclick="event.stopPropagation()" style="max-width: 460px !important;">
             <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 18px;">
@@ -2037,7 +2035,7 @@ body { min-height: 100dvh; }
                     <label for="editarPersonalPin">PIN de Acceso:</label>
                     <input type="text" id="editarPersonalPin" required maxlength="15" autocomplete="off" oninput="this.value = this.value.toUpperCase().replace(/\s/g, '')">
                 </div>
-                <small id="avisoNombreSuperAdmin" style="display: none; color: var(--text-muted); font-size: 11px; margin: -10px 0 14px; ">Del Super Admin solo se puede cambiar el PIN.</small>
+                <small id="avisoNombreSuperAdmin" style="display: none; color: var(--text-muted); font-size: 11px; margin: -10px 0 14px; ">Del Admin 1 solo se puede cambiar el PIN.</small>
                 <div id="statusEditarPersonal" style="min-height: 18px; margin-bottom: 12px; font-size: 13px; font-weight: 700; text-align: center;"></div>
                 <div class="modal-acciones">
                     <button type="button" class="btn-cancelar" onclick="cerrarModalEditarPersonal()">Cancelar</button>
@@ -2159,9 +2157,27 @@ function esSuperAdminNombre(nombre) {
     return normalizarNombre(nombre).includes(SUPER_ADMIN_NOMBRE);
 }
 
-// Super Admin = administrador principal (Alexis) con token del servidor
+// Admin 1 = administrador principal (Alexis) con token del servidor.
+// Es el único que edita personal, borra a otros admins y ve la Auditoría.
 function esSuperAdminActivo() {
     return haySesion() && usuarioActual.rol === 'ADMIN' && esSuperAdminNombre(usuarioActual.nombre) && !!usuarioActual.token;
+}
+
+// Etiqueta del rol: los administradores se numeran ADMIN 1, ADMIN 2... (el principal siempre es el 1
+// y los demás en orden de ID, que es su orden de creación). Los otros roles se muestran igual.
+function etiquetaRol(nombre, rol) {
+    const r = String(rol || '').toUpperCase();
+    if (r !== 'ADMIN') return r;
+    const admins = listaPersonalGlobal
+        .filter(p => String(p.rol || '').toUpperCase() === 'ADMIN')
+        .sort((a, b) => {
+            const pa = esSuperAdminNombre(a.nombre) ? 0 : 1;
+            const pb = esSuperAdminNombre(b.nombre) ? 0 : 1;
+            if (pa !== pb) return pa - pb;
+            return (Number(a.id_operador || a.id) || 0) - (Number(b.id_operador || b.id) || 0);
+        });
+    const i = admins.findIndex(p => normalizarNombre(p.nombre) === normalizarNombre(nombre));
+    return i >= 0 ? `ADMIN ${i + 1}` : 'ADMIN';
 }
 
 function escHtml(txt) {
@@ -2217,7 +2233,7 @@ function aplicarVisibilidadSuperAdmin() {
     }
 }
 
-// Peticiones que exigen el token de sesión (Super Admin)
+// Peticiones que exigen el token de sesión (Admin 1)
 async function fetchConSesion(ruta, opciones = {}) {
     if (!usuarioActual.token) throw new Error('Cierra sesión y vuelve a entrar para continuar.');
     const res = await fetch(`${API_URL}${ruta}`, {
@@ -2231,7 +2247,7 @@ async function fetchConSesion(ruta, opciones = {}) {
 }
 
 // ==================================================================
-// CONTACTO: PERSONAL EN LÍNEA (Super Admin primero)
+// CONTACTO: PERSONAL EN LÍNEA (Admin 1 primero)
 // ==================================================================
 function renderizarEnLineaContacto() {
     const caja = document.getElementById('listaEnLineaContacto');
@@ -2260,20 +2276,19 @@ function renderizarEnLineaContacto() {
         return;
     }
     caja.innerHTML = lista.map(p => {
-        const sup = esSuperAdminNombre(p.nombre);
-        const rol = sup ? 'Super Admin' : (String(p.rol || '').toUpperCase() === 'PRODUCCION' ? 'Producción' : String(p.rol || 'Operador'));
-        return `<div class="en-linea-item${sup ? ' super' : ''}">
+        const rol = etiquetaRol(p.nombre, p.rol) || 'OPERADOR';
+        return `<div class="en-linea-item">
             <span class="dot-online" title="En línea"></span>
             <div style="min-width: 0;">
                 <div class="en-linea-nombre">${escHtml(normalizarNombre(p.nombre))}</div>
-                <div class="en-linea-rol${sup ? ' super' : ''}">${escHtml(rol)}</div>
+                <div class="en-linea-rol">${escHtml(rol)}</div>
             </div>
         </div>`;
     }).join('');
 }
 
 // ==================================================================
-// EDITAR NOMBRE, ROL Y PIN DESDE PERSONAL & ACCESOS (SOLO SUPER ADMIN)
+// EDITAR NOMBRE, ROL Y PIN DESDE PERSONAL & ACCESOS (SOLO ADMIN 1)
 // ==================================================================
 function personalOrdenadoPorId() {
     return [...listaPersonalGlobal].sort((a, b) => (Number(a.id_operador || a.id) || 0) - (Number(b.id_operador || b.id) || 0));
@@ -2293,7 +2308,7 @@ function abrirModalEditarPersonal(id) {
     const selectRol = document.getElementById('editarPersonalRol');
     inputNombre.value = p.nombre;
     selectRol.value = String(p.rol || '').toUpperCase();
-    // El Super Admin no puede cambiar su nombre ni quitarse el rol ADMIN
+    // El Admin 1 no puede cambiar su nombre ni quitarse el rol ADMIN
     inputNombre.readOnly = esSuper;
     selectRol.disabled = esSuper;
     inputNombre.style.opacity = esSuper ? '0.6' : '1';
@@ -2357,7 +2372,7 @@ async function guardarEdicionPersonal(e) {
 }
 
 // ==================================================================
-// AUDITORÍA DE ACCESO (SOLO SUPER ADMIN)
+// AUDITORÍA DE ACCESO (SOLO ADMIN 1)
 // ==================================================================
 let _listaAuditoria = [];
 
@@ -3488,7 +3503,7 @@ function renderizarAuditoria() {
         pestana = 'operacion';
         elemento = document.getElementById('btnTabOperacion');
     }
-    // Planeación (Forecast), Catálogo y Personal son solo ADMIN; Auditoría solo Super Admin
+    // Planeación (Forecast), Catálogo y Personal son solo ADMIN; Auditoría solo Admin 1
     if ((pestana === 'planeacion' || pestana === 'catalogo' || pestana === 'personal') && usuarioActual.rol !== 'ADMIN') {
         pestana = 'operacion';
         elemento = document.getElementById('btnTabOperacion');
@@ -4962,11 +4977,14 @@ document.addEventListener('click', (e) => {
             }
             if (!confirm('¿Seguro que deseas eliminar a este operador de la base de datos?')) return;
             try {
-                const res = await fetch(`${API_URL}/api/personal/${id}`, { method: 'DELETE', headers: { 'X-Usuario': encodeURIComponent(`${usuarioActual.nombre || ''} (${usuarioActual.rol || ''})`) } });
+                const headers = { 'X-Usuario': encodeURIComponent(`${usuarioActual.nombre || ''} (${usuarioActual.rol || ''})`) };
+                if (usuarioActual.token) headers.Authorization = `Bearer ${usuarioActual.token}`;
+                const res = await fetch(`${API_URL}/api/personal/${id}`, { method: 'DELETE', headers });
                 if (res.ok) {
                     await cargarPersonalBD();
                 } else {
-                    alert('Error al eliminar operador.');
+                    const errJson = await res.json().catch(() => ({}));
+                    alert(errJson.error || 'Error al eliminar operador.');
                 }
             } catch (err) {
                 console.error(err);
@@ -5000,16 +5018,18 @@ document.addEventListener('click', (e) => {
                 // Solo protege tu cuenta de no ser eliminada
                 const esAdminPrincipal = p.nombre.toUpperCase().includes('ALEXIS GARCIA');
                 const idFila = Number(p.id_operador || p.id);
-                // Editar (azul) solo para el Super Admin, junto a Eliminar
+                const esAdminFila = String(p.rol || '').toUpperCase() === 'ADMIN';
+                // Editar (azul) solo para el Admin 1, junto a Eliminar.
+                // Eliminar: nadie borra al Admin 1 y solo el Admin 1 borra a otros administradores.
                 const botonEditar = puedeEditar ? `<button type="button" onclick="abrirModalEditarPersonal(${idFila})" class="btn-editar">Editar</button>` : '';
-                const botonAccion = `<div class="acciones-personal">${botonEditar}${esAdminPrincipal
-                    ? '<span style="color: var(--kpa-green); font-size: 11px; font-weight: bold;">Super Admin</span>'
-                    : `<button onclick="eliminarPersonal(${idFila})" class="btn-danger" style="cursor: pointer;">Eliminar</button>`}</div>`;
+                const puedeEliminar = !esAdminPrincipal && (!esAdminFila || puedeEditar);
+                const botonEliminar = puedeEliminar ? `<button onclick="eliminarPersonal(${idFila})" class="btn-danger" style="cursor: pointer;">Eliminar</button>` : '';
+                const botonAccion = `<div class="acciones-personal">${botonEditar}${botonEliminar}</div>`;
 
                     tbody.innerHTML += `
                         <tr data-nombre="${normalizarNombre(p.nombre)}">
                             <td title="ID en base de datos: ${p.id_operador || p.id || 'N/D'}"><strong>${i + 1}</strong></td>
-                            <td><span style="color: ${p.rol === 'ADMIN' ? 'var(--warning)' : 'var(--kpa-cyan)'}; font-weight: bold;">${p.rol}</span></td>
+                            <td><span style="color: ${p.rol === 'ADMIN' ? 'var(--warning)' : 'var(--kpa-cyan)'}; font-weight: bold;">${escHtml(etiquetaRol(p.nombre, p.rol))}</span></td>
                             <td>
                                 <span class="dot-online" style="display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--text-muted); margin-right:8px; vertical-align:middle;"></span>
                                 <strong>${p.nombre}</strong>
