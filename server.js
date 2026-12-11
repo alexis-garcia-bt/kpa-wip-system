@@ -1597,7 +1597,24 @@ db.query(`
         if (errAlt && errAlt.code !== 'ER_DUP_FIELDNAME') console.log("Nota columna planta:", errAlt.message);
         else if (!errAlt) console.log(" [KPA BD]: Columna 'planta' agregada a forecast_clientes.");
     });
+    // Nota libre del registro (p. ej. "Proyecto no encontrado en el Master" al importar desde Excel)
+    db.query("ALTER TABLE forecast_clientes ADD COLUMN nota VARCHAR(255) NULL", (errAlt) => {
+        if (errAlt && errAlt.code !== 'ER_DUP_FIELDNAME') console.log("Nota columna nota:", errAlt.message);
+        else if (!errAlt) console.log(" [KPA BD]: Columna 'nota' agregada a forecast_clientes.");
+    });
 });
+
+const NOTA_PROYECTO_NO_ENCONTRADO = 'Proyecto no encontrado en el Master';
+
+// Cuáles de estos proyectos existen en el catálogo (recetas_proyectos del Master Ingeniería)
+const proyectosEnCatalogo = (proyectos, cb) => {
+    const lista = [...new Set(proyectos.filter(Boolean))];
+    if (!lista.length) return cb(null, new Set());
+    db.query("SELECT DISTINCT proyecto FROM recetas_proyectos WHERE proyecto IN (?)", [lista], (err, filas) => {
+        if (err) return cb(err);
+        cb(null, new Set((filas || []).map(f => String(f.proyecto).toUpperCase())));
+    });
+};
 
 const ESTADOS_FORECAST = ['ACTIVO', 'ENTREGADO', 'CANCELADO'];
 
@@ -1639,7 +1656,7 @@ const limpiarForecast = (body, parcial) => {
 app.get('/api/forecast', soloAdmin, (req, res) => {
     const estado = String(req.query.estado || '').toUpperCase().trim();
     const params = [];
-    let sql = "SELECT id, cliente, proyecto, cantidad, DATE_FORMAT(fecha_entrega, '%Y-%m-%d') AS fecha_entrega, estado, planta FROM forecast_clientes";
+    let sql = "SELECT id, cliente, proyecto, cantidad, DATE_FORMAT(fecha_entrega, '%Y-%m-%d') AS fecha_entrega, estado, planta, nota FROM forecast_clientes";
     if (estado) {
         if (!ESTADOS_FORECAST.includes(estado)) return res.status(400).json({ error: 'Estado no válido' });
         sql += " WHERE estado = ?";
@@ -1655,14 +1672,18 @@ app.get('/api/forecast', soloAdmin, (req, res) => {
 app.post('/api/forecast', soloAdmin, (req, res) => {
     const { datos, error } = limpiarForecast(req.body, false);
     if (error) return res.status(400).json({ error });
-    db.query(
-        "INSERT INTO forecast_clientes (cliente, proyecto, cantidad, fecha_entrega, estado, planta) VALUES (?, ?, ?, ?, ?, ?)",
-        [datos.cliente, datos.proyecto, datos.cantidad, datos.fecha_entrega, datos.estado, datos.planta],
-        (err, r) => {
-            if (err) return res.status(500).json({ error: err.message });
-            res.status(201).json({ success: true, id: r.insertId, ...datos });
-        }
-    );
+    proyectosEnCatalogo([datos.proyecto], (errCat, existentes) => {
+        // Si no se pudo consultar el catálogo no se pone nota (mejor sin nota que una nota falsa)
+        datos.nota = !errCat && !existentes.has(datos.proyecto) ? NOTA_PROYECTO_NO_ENCONTRADO : null;
+        db.query(
+            "INSERT INTO forecast_clientes (cliente, proyecto, cantidad, fecha_entrega, estado, planta, nota) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [datos.cliente, datos.proyecto, datos.cantidad, datos.fecha_entrega, datos.estado, datos.planta, datos.nota],
+            (err, r) => {
+                if (err) return res.status(500).json({ error: err.message });
+                res.status(201).json({ success: true, id: r.insertId, ...datos });
+            }
+        );
+    });
 });
 
 app.put('/api/forecast/:id', soloAdmin, (req, res) => {
@@ -1670,8 +1691,16 @@ app.put('/api/forecast/:id', soloAdmin, (req, res) => {
     if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID no válido' });
     const { datos, error } = limpiarForecast(req.body, true);
     if (error) return res.status(400).json({ error });
+    if (!Object.keys(datos).length) return res.status(400).json({ error: 'No hay cambios para guardar' });
+    if (datos.proyecto === undefined) return actualizarForecast(id, datos, res);
+    proyectosEnCatalogo([datos.proyecto], (errCat, existentes) => {
+        if (!errCat) datos.nota = existentes.has(datos.proyecto) ? null : NOTA_PROYECTO_NO_ENCONTRADO;
+        actualizarForecast(id, datos, res);
+    });
+});
+
+function actualizarForecast(id, datos, res) {
     const campos = Object.keys(datos);
-    if (!campos.length) return res.status(400).json({ error: 'No hay cambios para guardar' });
     db.query(
         `UPDATE forecast_clientes SET ${campos.map(c => `${c} = ?`).join(', ')} WHERE id = ?`,
         [...campos.map(c => datos[c]), id],
@@ -1681,7 +1710,119 @@ app.put('/api/forecast/:id', soloAdmin, (req, res) => {
             res.json({ success: true, id, ...datos });
         }
     );
+}
+
+// Importa el Excel de forecast de un cliente (cuerpo binario .xlsx). Solo ADMIN.
+// Lectura heurística (lectorForecast.js): busca la columna con códigos EXP aunque los encabezados no estén en la fila 1,
+// la columna de cantidades y, si la hay, la fecha de entrega. Cliente, fecha y planta capturados en pantalla
+// llegan en encabezados X-Forecast-* y se usan cuando el Excel no los trae.
+const { leerForecastExcel, ErrorForecastExcel } = require('./lectorForecast');
+const leerEncabezado = (req, nombre) => {
+    try { return decodeURIComponent(req.get(nombre) || '').replace(/[\r\n\t]/g, ' ').trim(); } catch (_) { return ''; }
+};
+
+app.post('/api/forecast/importar', soloAdmin, express.raw({ type: () => true, limit: '15mb' }), (req, res) => {
+    if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Selecciona el archivo Excel (.xlsx) del cliente.' });
+    const cliente = leerEncabezado(req, 'X-Forecast-Cliente');
+    const fecha = leerEncabezado(req, 'X-Forecast-Fecha').slice(0, 10);
+    const planta = leerEncabezado(req, 'X-Forecast-Planta');
+    if (fecha && limpiarForecast({ fecha_entrega: fecha }, true).error) return res.status(400).json({ error: 'La fecha de entrega no es válida.' });
+
+    let lectura;
+    try {
+        lectura = leerForecastExcel(req.body, { cliente, fecha_entrega: fecha });
+    } catch (e) {
+        if (!(e instanceof ErrorForecastExcel)) console.log(" [KPA Forecast] Error al leer Excel:", e.message);
+        return res.status(400).json({ error: e instanceof ErrorForecastExcel ? e.message : 'No se pudo leer el archivo. Revisa que sea un Excel .xlsx.' });
+    }
+    const a = lectura.analisis;
+    const columnas = {
+        hoja: lectura.hoja,
+        fila_encabezados: a.filaEncabezados,
+        proyecto: lectura.nombreCol(a.colProyecto),
+        cantidad: a.colCantidad ? lectura.nombreCol(a.colCantidad) : null,
+        fecha: a.colFecha ? lectura.nombreCol(a.colFecha) : (a.colsPorFecha ? `${a.colsPorFecha.length} columnas con fecha en el encabezado` : null),
+        cliente: a.colCliente ? lectura.nombreCol(a.colCliente) : null
+    };
+    const omitidas = lectura.omitidas.slice();
+
+    // Validación final con las mismas reglas que la captura manual
+    const validos = [];
+    for (const r of lectura.registros) {
+        const { datos, error } = limpiarForecast({ ...r, planta, estado: 'ACTIVO' }, false);
+        if (error) { omitidas.push({ fila: r.fila, mensaje: `Fila ${r.fila} (${r.proyecto}): ${error}` }); continue; }
+        validos.push(datos);
+    }
+    omitidas.sort((x, y) => x.fila - y.fila);
+    if (!validos.length) {
+        return res.status(400).json({
+            error: 'No se encontró ningún renglón de forecast válido en el Excel. Revisa las filas marcadas o avísale al administrador.',
+            columnas,
+            omitidas: omitidas.slice(0, 20).map(o => o.mensaje),
+            total_omitidas: omitidas.length
+        });
+    }
+
+    // Proyectos escritos sin ceros (EXP276) se buscan también como vienen en el Master (EXP00276)
+    const conCeros = (p) => {
+        const m = p.match(/^EXP(\d+)(\.\d+)?$/);
+        return m ? `EXP${m[1].padStart(5, '0')}${m[2] || ''}` : p;
+    };
+    proyectosEnCatalogo(validos.flatMap(v => [v.proyecto, conCeros(v.proyecto)]), (errCat, existentes) => {
+        if (errCat) { console.log(" [KPA Forecast]", errCat.message); return res.status(500).json({ error: 'No se pudo consultar el catálogo. No se importó nada; intenta de nuevo en unos minutos.' }); }
+        validos.forEach(v => {
+            if (!existentes.has(v.proyecto) && existentes.has(conCeros(v.proyecto))) v.proyecto = conCeros(v.proyecto);
+            v.nota = existentes.has(v.proyecto) ? null : NOTA_PROYECTO_NO_ENCONTRADO;
+        });
+        guardarForecastImportado(req, res, validos, omitidas, columnas, lectura.filasLeidas);
+    });
 });
+
+// Inserta los renglones importados. Los que ya están registrados igual (mismo cliente, proyecto, fecha y cantidad, ACTIVO)
+// se omiten para que subir dos veces el mismo archivo no duplique el requerimiento.
+function guardarForecastImportado(req, res, validos, omitidas, columnas, filasLeidas) {
+    const claves = validos.map(v => [v.cliente, v.proyecto, v.fecha_entrega]);
+    db.query(
+        "SELECT cliente, proyecto, DATE_FORMAT(fecha_entrega, '%Y-%m-%d') AS fecha_entrega, cantidad FROM forecast_clientes WHERE estado = 'ACTIVO' AND (cliente, proyecto, fecha_entrega) IN (?)",
+        [claves],
+        (errDup, existentes) => {
+            if (errDup) { console.log(" [KPA Forecast]", errDup.message); return res.status(500).json({ error: 'No se pudo guardar el forecast. No se importó nada; intenta de nuevo en unos minutos.' }); }
+            const ya = new Set((existentes || []).map(e => `${e.cliente}|${e.proyecto}|${e.fecha_entrega}|${e.cantidad}`));
+            const nuevos = [];
+            let duplicados = 0;
+            for (const v of validos) {
+                const k = `${v.cliente}|${v.proyecto}|${v.fecha_entrega}|${v.cantidad}`;
+                if (ya.has(k)) { duplicados++; continue; }
+                ya.add(k); // también evita repetir el mismo renglón dentro del archivo
+                nuevos.push(v);
+            }
+            const responder = () => {
+                const noEncontrados = [...new Set(nuevos.filter(v => v.nota).map(v => v.proyecto))];
+                console.log(` [KPA Forecast]: ${nuevos.length} renglones importados por ${req.adminNombre} (${duplicados} ya existían, ${omitidas.length} omitidos).`);
+                res.json({
+                    success: true,
+                    importados: nuevos.length,
+                    proyectos: new Set(nuevos.map(v => v.proyecto)).size,
+                    duplicados,
+                    no_encontrados: noEncontrados,
+                    filas_leidas: filasLeidas,
+                    columnas,
+                    omitidas: omitidas.slice(0, 50).map(o => o.mensaje),
+                    total_omitidas: omitidas.length
+                });
+            };
+            if (!nuevos.length) return responder();
+            db.query(
+                "INSERT INTO forecast_clientes (cliente, proyecto, cantidad, fecha_entrega, estado, planta, nota) VALUES ?",
+                [nuevos.map(v => [v.cliente, v.proyecto, v.cantidad, v.fecha_entrega, 'ACTIVO', v.planta, v.nota])],
+                (errIns) => {
+                    if (errIns) { console.log(" [KPA Forecast]", errIns.message); return res.status(500).json({ error: 'No se pudo guardar el forecast. No se importó nada; intenta de nuevo en unos minutos.' }); }
+                    responder();
+                }
+            );
+        }
+    );
+}
 
 // ======================================================================
 // RECETAS DE PROYECTOS (MASTER INGENIERÍA) + REQUERIMIENTO DEL FORECAST · SOLO ADMIN
