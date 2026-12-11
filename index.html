@@ -1163,6 +1163,10 @@ body { min-height: 100dvh; }
                                         <script> for(let i=1; i<=5; i++) document.write(`<option value="${i}"${i === 1 ? ' selected' : ''}>POS ${i}</option>`); </script>
                                     </select>
                                 </div>
+                                <label for="llenoTopeCheck" style="display: flex; align-items: center; gap: 12px; cursor: pointer; background: var(--bg-input); padding: 14px 18px; border-radius: 12px; border: 1px solid var(--border-color);">
+                                    <input type="checkbox" id="llenoTopeCheck" style="width: 20px; height: 20px; margin: 0; accent-color: var(--danger);">
+                                    <span>Lleno al tope</span>
+                                </label>
                             </div> <!-- Cierra detallesRackDestino -->
 
                         </div> <!-- Cierra destinoRackContainer -->
@@ -2013,9 +2017,15 @@ async function cargarPersonalEnLinea() {
     }, 150);
 }
 
-       // Un lado está lleno cuando sus 5 posiciones de apilado tienen tarima (se cuenta del inventario,
-       // las etiquetas viejas "[LLENO AL TOPE]" / "[CON ESPACIO]" que capturaba el operador ya no cuentan)
+       // Un lado está lleno (no admite más tarimas) si alguna de sus tarimas es manga (ocupa todo el lado),
+       // si quedó marcada "LLENO AL TOPE" al entrar, o si ya tiene sus 5 posiciones ocupadas.
+       // Misma regla que valida el servidor (LADO_LLENO).
+       const tarimaLlenaLado = (it) => {
+            const lado = String(it.clave_ubicacion || '').split('__')[2] || '';
+            return lado === 'AMBOS' || lado === 'MANGA' || /MANGA/i.test(String(it.proyecto || '')) || /LLENO|MANGA|AMBOS/i.test(String(it.ubicacion_destino || ''));
+       };
        function ladoSinPosicionLibre(items) {
+            if ((items || []).some(tarimaLlenaLado)) return true;
             const posiciones = new Set((items || []).map(it => {
                 const m = String(it.clave_ubicacion || '').match(/__POS\s*(\d+)$/i) || String(it.ubicacion_destino || '').match(/Pos:?\s*(\d+)/i);
                 return m ? m[1] : '1';
@@ -3306,10 +3316,11 @@ document.addEventListener('click', (e) => {
                 ? tarimaSalidaSel.componentes.map(c => ({ proyecto: c.proyecto, piezas: c.piezas, componente: c.nombre }))
                 : null;
             const fechaProceso = document.getElementById('inputFechaProceso').value;
-            // MANGA / MEDIA MANGA ocupa los dos lados: se detecta por el nombre del componente.
-            // La ocupación de cada lado se calcula del inventario, ya no se captura si está lleno.
+            // MANGA / MEDIA MANGA ocupa los dos lados y los deja llenos: se detecta por el nombre del componente.
+            // En las demás tarimas el operador marca "Lleno al tope" cuando físicamente ya no cabe nada más.
             const ambosLados = actualizarLadoManga();
-            const ladoFinal = ambosLados ? 'AMBOS' : (document.getElementById('ladoDestino')?.value || 'IZQUIERDO');
+            const llenoAlTope = ambosLados || !!document.getElementById('llenoTopeCheck')?.checked;
+            const ladoFinal = (ambosLados ? 'AMBOS' : (document.getElementById('ladoDestino')?.value || 'IZQUIERDO')) + (llenoAlTope ? ' [LLENO AL TOPE]' : '');
 
             // --- 2. DETECCIÓN DE DESTINO ---
             const selectDestinoVal = document.getElementById('rackDestino')?.value || '';
@@ -3422,6 +3433,7 @@ document.addEventListener('click', (e) => {
                 nivel_destino: tipoMovimientoSeleccionado === 'SALIDA' ? 'N/A' : (esSinRacks ? 'SUELO' : (document.getElementById('nivelDestino')?.value || '1')),
                 lado: tipoMovimientoSeleccionado === 'SALIDA' ? 'N/A' : (esSinRacks ? notaEspecial : ladoFinal),
                 apilado: tipoMovimientoSeleccionado === 'SALIDA' ? '1' : (entradaARack ? apiladoSel.value : (apiladoSel?.value || '1')),
+                ...(entradaARack ? { lleno_al_tope: llenoAlTope } : {}),
                 confirmar_rack_ocupado: confirmarRackOcupadoPendiente,
                 ...(confirmarFueraReceta ? { confirmar_fuera_receta: true } : {})
             };
@@ -3449,6 +3461,13 @@ document.addEventListener('click', (e) => {
                             mensaje.style.color = 'var(--warning)';
                             mensaje.textContent = `La posición ${errData.posicion} ya está ocupada, elige otra.`;
                             if (apiladoSel) apiladoSel.focus();
+                            return;
+                        }
+                        if (errData.error === 'LADO_LLENO') {
+                            alert(errData.detalle);
+                            mensaje.style.color = 'var(--warning)';
+                            mensaje.textContent = errData.detalle;
+                            document.getElementById('ladoDestino')?.focus();
                             return;
                         }
                         if (errData.error === 'STOCK_EN_UBICACION') {
@@ -3530,6 +3549,8 @@ document.addEventListener('click', (e) => {
                     if (vistaPrevia) vistaPrevia.style.display = 'none';
                     reiniciarComponentesTarima();
                     mostrarComponentesSalida(null);
+                    const llenoCheck = document.getElementById('llenoTopeCheck');
+                    if (llenoCheck) llenoCheck.checked = false;
                     actualizarLadoManga();
                     cargarRecetaProyecto('');
                     const inputNota = document.getElementById('inputNotaLote6');
@@ -4635,13 +4656,13 @@ document.addEventListener('click', (e) => {
             // 2. OCUPACIÓN REAL POR POSICIÓN (del inventario vivo, no de lo que capturó el operador)
             // Cada lado de un nivel tiene hasta MAX_POS_APILADA posiciones (1 = sobre la viga, 2+ = apilada).
             // Una tarima ocupa su posición; una MANGA (lado AMBOS) ocupa esa posición en los dos lados.
-            // Un lado está lleno cuando ya no le queda ninguna posición libre.
+            // Un lado se salta si no le queda posición libre o si está lleno al tope (manga o marcado al entrar).
             // =====================================================================
             const MAX_POS_APILADA = 5;
             const esManga = actualizarLadoManga();
             const mapaOcupacion = {};
             for (let r = 1; r <= 19; r++) {
-                mapaOcupacion[r] = { tarimas: new Set(), proyectos: new Set(), lados: {} };
+                mapaOcupacion[r] = { tarimas: new Set(), proyectos: new Set(), lados: {}, llenos: new Set() };
                 for (let n = 1; n <= 4; n++) {
                     mapaOcupacion[r].lados[`${n}-IZQUIERDO`] = new Set();
                     mapaOcupacion[r].lados[`${n}-DERECHO`] = new Set();
@@ -4659,7 +4680,10 @@ document.addEventListener('click', (e) => {
                 const r = parseInt(m[1], 10), n = parseInt(m[2], 10), l = m[3], p = parseInt(m[4], 10);
                 if (!mapaOcupacion[r] || n < 1 || n > 4) return;
                 const lados = l.startsWith('IZQ') ? ['IZQUIERDO'] : l.startsWith('DER') ? ['DERECHO'] : (l === 'AMBOS' || l === 'MANGA') ? ['IZQUIERDO', 'DERECHO'] : [];
-                lados.forEach(lado => mapaOcupacion[r].lados[`${n}-${lado}`].add(p));
+                lados.forEach(lado => {
+                    mapaOcupacion[r].lados[`${n}-${lado}`].add(p);
+                    if (tarimaLlenaLado(item)) mapaOcupacion[r].llenos.add(`${n}-${lado}`);
+                });
                 mapaOcupacion[r].tarimas.add(`${n}-${l}-${p}`);
                 mapaOcupacion[r].proyectos.add(String(item.proyecto || '').toUpperCase());
             });
@@ -4700,6 +4724,9 @@ document.addEventListener('click', (e) => {
 
                 for (let n = 1; n <= 4; n++) {
                     for (const lado of (esManga ? ['AMBOS'] : ['IZQUIERDO', 'DERECHO'])) {
+                        // Lado lleno al tope (manga o marcado al entrar): se salta aunque tenga posiciones libres
+                        const ladosRevisar = lado === 'AMBOS' ? [`${n}-IZQUIERDO`, `${n}-DERECHO`] : [`${n}-${lado}`];
+                        if (ladosRevisar.some(k => rack.llenos.has(k))) continue;
                         const ocupadas = lado === 'AMBOS'
                             ? new Set([...rack.lados[`${n}-IZQUIERDO`], ...rack.lados[`${n}-DERECHO`]])
                             : rack.lados[`${n}-${lado}`];
@@ -4792,7 +4819,10 @@ document.addEventListener('click', (e) => {
                     }
                 });
             } else {
-                alert(esManga ? 'No hay un nivel con los dos lados libres en ningún rack.' : 'No hay posiciones libres en los racks.');
+                cajaSugerencia.style.display = 'none';
+                alert(esManga
+                    ? 'No hay ningún nivel con los dos lados libres. Los demás están llenos al tope o con sus 5 posiciones ocupadas.'
+                    : 'No hay lados con espacio. Todos están llenos al tope o con sus 5 posiciones ocupadas.');
             }
         }
         async function eliminarMovimiento(id) {
@@ -5249,6 +5279,13 @@ document.addEventListener('click', (e) => {
             if (manga) sel.value = 'AMBOS';
             else if (sel.value === 'AMBOS') sel.value = '';
             sel.disabled = manga;
+            // La manga llena el lado siempre: la casilla queda marcada y fija
+            const lleno = document.getElementById('llenoTopeCheck');
+            if (lleno) {
+                if (manga) lleno.checked = true;
+                else if (lleno.disabled) lleno.checked = false;
+                lleno.disabled = manga;
+            }
             return manga;
         }
         document.getElementById('formMovimiento')?.addEventListener('change', (ev) => {
@@ -5791,6 +5828,12 @@ document.addEventListener('click', (e) => {
             const tarima = indexStr === '' ? null : tarimasDisponiblesSalida[parseInt(indexStr, 10)];
             mostrarComponentesSalida(tarima && esSalidaVariosComponentes() ? tarima : null);
             if (!tarima) { if (aviso) aviso.innerHTML = ''; return; }
+
+            // REUBICACIÓN: si la tarima estaba marcada LLENO AL TOPE, llega marcada igual (el operador puede cambiarlo)
+            const llenoCheck = document.getElementById('llenoTopeCheck');
+            if (llenoCheck && tipoMovimientoSeleccionado === 'REUBICACION' && !llenoCheck.disabled) {
+                llenoCheck.checked = /LLENO/i.test(String(tarima.ubicacion_destino || ''));
+            }
 
             // Refleja la coordenada exacta en los campos de origen (ocultos en SALIDA)
             const o = origenSalidaDesdeTarima(tarima);

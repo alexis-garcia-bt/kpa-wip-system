@@ -347,8 +347,15 @@ const ladosSeTraslapan = (a, b) => a === b || a === 'AMBOS' || b === 'AMBOS';
 // MANGA y MEDIA MANGA (y nombres viejos del stock que contengan MANGA) ocupan los dos lados del rack
 const esComponenteManga = (nombre) => /MANGA/.test(String(nombre || '').toUpperCase());
 
+// Marca que deja un lado lleno aunque tenga una sola tarima (la elige el operador; las mangas la llevan siempre)
+const MARCA_LLENO = '[LLENO AL TOPE]';
+
+// Un lado ya no admite tarimas si alguna de las que tiene es manga (ocupa todo el lado) o quedó marcada
+// "LLENO AL TOPE" al entrar. Las 5 posiciones ocupadas se revisan aparte (MAX_POSICION_APILADA).
+const tarimaLlenaLado = (t) => t.l === 'AMBOS' || esComponenteManga(t.proyecto) || /LLENO/i.test(t.ubicacion || '');
+
 // Tarimas que HOY tienen piezas en ese rack + nivel (y lado traslapado).
-// Regresa [{ r, n, l, p, proyecto, piezas }]. Las posiciones liberadas por SALIDA/REUBICACIÓN ya no aparecen.
+// Regresa [{ r, n, l, p, proyecto, piezas, ubicacion }]. Las posiciones liberadas por SALIDA/REUBICACIÓN ya no aparecen.
 function tarimasEnLado(inventarioMap, coord) {
     const res = [];
     for (const [clave, item] of Object.entries(inventarioMap)) {
@@ -357,7 +364,7 @@ function tarimasEnLado(inventarioMap, coord) {
         const [rackK, nivelK, ladoK, posK] = clave.split('__').slice(-4);
         const c = normalizarCoordenada(rackK, nivelK, ladoK, posK.replace(/^POS\s*/, ''));
         if (c.r === coord.r && c.n === coord.n && ladosSeTraslapan(c.l, coord.l)) {
-            res.push({ ...c, proyecto: item.proyecto, piezas: item.piezas });
+            res.push({ ...c, proyecto: item.proyecto, piezas: item.piezas, ubicacion: item.ubicacion_destino || '' });
         }
     }
     return res;
@@ -425,11 +432,13 @@ function reacomodarApilado(claveTarima, idOperador, operador, cb) {
                 const [rackT, nivelT, ladoT] = raw;
                 const r = rackT.replace(/^RACK\s*/, '');
                 const n = nivelT.replace(/^NIVEL\s*/, '');
+                // La marca LLENO AL TOPE viaja con la tarima al bajar
+                const ladoDest = /LLENO/i.test(item.ubicacion_destino || '') ? `${ladoT} ${MARCA_LLENO}` : ladoT;
                 filasReub.push([
                     null, idOperador, 'REUBICACION', item.proyecto, item.piezas, item.fecha_proceso || null,
                     `Reacomodo automático de: RACK ${r}, Nivel: ${n}, Lado: ${ladoT}, Pos: ${p} [CLAVE ${raw.join('__')}]`,
-                    `RACK ${r}, Nivel: ${n}, Lado: ${ladoT}, Pos: ${nueva}`,
-                    r, n, ladoT, String(nueva),
+                    `RACK ${r}, Nivel: ${n}, Lado: ${ladoDest}, Pos: ${nueva}`,
+                    r, n, ladoDest, String(nueva),
                     'REACOMODO AUTOMÁTICO (SISTEMA)'
                 ]);
             });
@@ -832,9 +841,10 @@ app.post('/api/movimientos', (req, res) => {
             }
             posDestinoFinal = String(posNum);
 
-            // MANGA / MEDIA MANGA ocupa los dos lados: se detecta por el nombre del componente que entra
-            // o que se mueve, sin preguntarle al operador. Los demás lados se guardan sin etiquetas de llenado
-            // (la ocupación se calcula de las posiciones con piezas, no de lo que capture el operador).
+            // MANGA / MEDIA MANGA ocupa los dos lados y los deja llenos: se detecta por el nombre del componente
+            // que entra o que se mueve, sin preguntarle al operador. En las demás tarimas el operador decide si
+            // queda "LLENO AL TOPE" (lado = "IZQUIERDO [LLENO AL TOPE]", como se guardaba antes); sin la marca
+            // el lado admite más tarimas hasta las 5 posiciones.
             const nombresMovidos = componentesTarima
                 ? componentesTarima.map(c => c.componente)
                 : componentesSalida
@@ -842,10 +852,11 @@ app.post('/api/movimientos', (req, res) => {
                     : [data.proyecto];
             const ladoOrigenTarima = claveTarimaSalida ? claveTarimaSalida.split('__')[2] : '';
             const mueveTarimaCompleta = tipoMov === 'REUBICACION' && Array.isArray(data.componentes_salida) && data.componentes === undefined;
+            const marcadoLleno = data.lleno_al_tope === true || /LLENO/i.test(String(ladoDestinoFinal));
             if (nombresMovidos.some(esComponenteManga) || (mueveTarimaCompleta && ladoOrigenTarima === 'AMBOS')) {
-                ladoDestinoFinal = 'AMBOS';
+                ladoDestinoFinal = `AMBOS ${MARCA_LLENO}`;
             } else {
-                ladoDestinoFinal = normalizarCoordenada('', '', ladoDestinoFinal, '').l || 'IZQUIERDO';
+                ladoDestinoFinal = (normalizarCoordenada('', '', ladoDestinoFinal, '').l || 'IZQUIERDO') + (marcadoLleno ? ` ${MARCA_LLENO}` : '');
             }
         }
 
@@ -910,6 +921,22 @@ app.post('/api/movimientos', (req, res) => {
                 const enLado = tarimasEnLado(inventarioActual, coord);
                 const enPosicion = enLado.filter(t => t.p === coord.p);
                 const ubicTxt = `Rack ${coord.r}, Nivel ${coord.n}, Lado ${coord.l}`;
+
+                // Lado lleno: una manga o una tarima marcada LLENO AL TOPE, o las 5 posiciones ocupadas.
+                // Bloqueo duro: físicamente ya no cabe, no importa cuántas tarimas haya.
+                const llenas = enLado.filter(tarimaLlenaLado);
+                const posiciones = new Set(enLado.map(t => t.p));
+                if (llenas.length || posiciones.size >= MAX_POSICION_APILADA) {
+                    const proyectos = [...new Set((llenas.length ? llenas : enLado).map(t => t.proyecto))];
+                    return res.status(409).json({
+                        success: false,
+                        error: 'LADO_LLENO',
+                        detalle: llenas.length
+                            ? `El ${ubicTxt} está lleno al tope (${proyectos.join(', ')}). Elige otro lado.`
+                            : `El ${ubicTxt} ya tiene sus ${MAX_POSICION_APILADA} posiciones ocupadas. Elige otro lado.`,
+                        rack: coord.r, nivel: coord.n, lado: coord.l, ocupada_por: proyectos
+                    });
+                }
 
                 if (enPosicion.length > 0) {
                     const proyectos = [...new Set(enPosicion.map(t => t.proyecto))];
