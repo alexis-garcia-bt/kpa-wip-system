@@ -16,6 +16,10 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="KPA">
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+    <script>
+        // Modo claro / oscuro: se aplica antes de pintar para que no parpadee al recargar
+        try { if (localStorage.getItem('kpa_tema') === 'claro') document.documentElement.setAttribute('data-tema', 'claro'); } catch (e) {}
+    </script>
     <style>
         /* ==========================================================
            KPA WIP · SISTEMA VISUAL (dark mode moderno)
@@ -40,6 +44,7 @@
             --danger: #f87171;           /* Rojo legible sobre fondo oscuro */
             --danger-hover: #ef4444;
             --warning: #fbbf24;
+            --azul-texto: #60a5fa;       /* Ubicaciones y destinos */
             --radius-lg: 20px;
             --radius-md: 14px;
             --radius-sm: 12px;
@@ -84,7 +89,7 @@
         .header-meta { display: flex; align-items: center; gap: 14px; }
         .real-time-clock {
             font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-variant-numeric: tabular-nums;
-            font-size: 14px; font-weight: 700; color: var(--kpa-green);
+            font-size: 14px; font-weight: 700; color: var(--kpa-green); white-space: nowrap;
             background: rgba(52, 211, 153, 0.08); padding: 8px 14px; border-radius: 999px;
             border: 1px solid rgba(52, 211, 153, 0.28);
         }
@@ -226,7 +231,7 @@
         .trayecto { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; line-height: 1.35; }
         .trayecto .tray-lbl { display: inline-block; min-width: 22px; font-size: 10.5px; font-weight: 800; text-transform: uppercase; color: var(--text-muted); }
         .trayecto .tray-origen { color: var(--text-soft); font-weight: 600; }
-        .trayecto .tray-destino { color: #60a5fa; font-weight: 700; }
+        .trayecto .tray-destino { color: var(--azul-texto); font-weight: 700; }
         .trayecto .tray-destino-salida { color: var(--warning); font-weight: 700; }
         .celda-fechas { display: flex; flex-direction: column; gap: 10px; }
         .celda-fechas .fecha-bloque { display: flex; flex-direction: column; gap: 2px; line-height: 1.3; }
@@ -922,6 +927,195 @@ body { min-height: 100dvh; }
 }
 @media print { #splashKpa { display: none !important; } }
 
+/* ==========================================================
+   BITÁCORA DE TURNO
+   ========================================================== */
+.badge-bitacora {
+    display: inline-block; min-width: 20px; padding: 1px 6px; margin-left: 4px; border-radius: 999px;
+    background: var(--danger-hover); color: #fff; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center;
+}
+.chip-turno {
+    display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; letter-spacing: 0.4px;
+    color: var(--kpa-cyan); background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); white-space: nowrap;
+}
+label .chip-turno { margin-left: 6px; vertical-align: 1px; }
+.bitacora-form { margin-bottom: 22px; }
+.bitacora-form textarea {
+    width: 100%; min-height: 110px; padding: 14px 16px; resize: vertical;
+    background-color: var(--bg-input); border: 1px solid var(--border-strong); color: var(--text-main);
+    border-radius: var(--radius-sm); font-size: 15px; font-family: inherit; line-height: 1.5; box-sizing: border-box;
+}
+.bitacora-form textarea::placeholder { color: var(--text-muted); }
+.bitacora-form textarea:focus { border-color: var(--kpa-blue-hover); outline: none; box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.22); }
+.bitacora-form-pie { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 12px; }
+.bitacora-form-pie .btn-primary { width: auto; padding: 14px 28px; }
+.bitacora-contador { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.bitacora-filtros { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.card .filtro-bitacora {
+    background: transparent; color: var(--text-muted); border: 1px solid var(--border-strong); border-radius: 999px !important;
+    padding: 7px 14px; font-size: 12px; font-weight: 800; cursor: pointer; font-family: inherit;
+}
+.filtro-bitacora.active { color: var(--kpa-green); border-color: var(--kpa-green); background: rgba(52, 211, 153, 0.1); }
+.muro-bitacora { display: flex; flex-direction: column; gap: 12px; }
+.bitacora-vacia { color: var(--text-muted); font-size: 13px; padding: 18px; text-align: center; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); }
+.bitacora-vacia.error { color: var(--danger); }
+.nota-bitacora {
+    background: var(--bg-card); border: 1px solid var(--border-color); border-left: 4px solid var(--warning);
+    border-radius: var(--radius-md); padding: 14px 16px;
+}
+.nota-bitacora.leida { border-left-color: var(--kpa-green); }
+.nota-bitacora-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.nota-bitacora-autor { display: flex; flex-direction: column; line-height: 1.25; }
+.nota-bitacora-autor strong { color: var(--text-main); font-size: 14px; }
+.nota-bitacora-rol { font-size: 10.5px; font-weight: 800; letter-spacing: 0.5px; color: var(--text-muted); text-transform: uppercase; }
+.nota-bitacora-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-muted); font-weight: 600; }
+.nota-bitacora-texto { color: var(--text-main); font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.nota-bitacora-pie { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-color); }
+.estado-nota { font-size: 10.5px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; }
+.estado-nota.no-leida { color: var(--warning); background: rgba(251, 191, 36, 0.14); }
+.estado-nota.leida { color: var(--kpa-green); background: rgba(52, 211, 153, 0.14); }
+.bitacora-leida { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--kpa-green); }
+.bitacora-pendiente { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+.btn-marcar-leido {
+    display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-family: inherit;
+    background: transparent; color: var(--kpa-green); border: 1px solid var(--kpa-green);
+    padding: 7px 14px; font-size: 12px; font-weight: 800;
+}
+.btn-marcar-leido:hover { background: rgba(52, 211, 153, 0.12); }
+.btn-marcar-leido:disabled { opacity: 0.6; cursor: wait; }
+@media (max-width: 768px) {
+    .bitacora-form-pie { flex-direction: column-reverse; align-items: stretch; }
+    .bitacora-form-pie .btn-primary { width: 100%; }
+    .btn-marcar-leido { width: 100%; justify-content: center; min-height: 44px; }
+}
+
+/* ==========================================================
+   BOTÓN SOL / LUNA (MODO CLARO / OSCURO)
+   ========================================================== */
+.btn-tema {
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+    width: 40px; height: 40px; padding: 0; border-radius: 50%; cursor: pointer;
+    background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border-strong); color: var(--warning);
+}
+.btn-tema:hover { background: rgba(255, 255, 255, 0.1); }
+.btn-tema .icono-luna { display: none; }
+html[data-tema="claro"] .btn-tema .icono-sol { display: none; }
+html[data-tema="claro"] .btn-tema .icono-luna { display: block; }
+html[data-tema="claro"] .btn-tema { color: #bfdbfe; }
+@media screen and (max-width: 768px) {
+    .header-meta .user-badge { flex: 1 1 auto; width: auto !important; }
+}
+
+/* ==========================================================
+   MODO CLARO
+   Encabezado y pie se quedan azul marino (identidad KPA); el contenido pasa a
+   fondo gris muy claro, tarjetas blancas, bordes grises y texto oscuro.
+   ========================================================== */
+html[data-tema="claro"] {
+    --bg-base: #eef2f7;
+    --bg-panel: #ffffff;
+    --bg-card: #f8fafc;
+    --bg-input: #ffffff;
+    --border-color: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --text-main: #0f172a;
+    --text-soft: #334155;
+    --text-muted: #64748b;
+    --kpa-blue: #1d4ed8;
+    --kpa-blue-hover: #2563eb;
+    --kpa-cyan: #0369a1;
+    --kpa-green: #047857;
+    --kpa-green-hover: #065f46;
+    --danger: #dc2626;
+    --danger-hover: #b91c1c;
+    --warning: #b45309;
+    --azul-texto: #1d4ed8;
+    --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06), 0 10px 28px -16px rgba(15, 23, 42, 0.28);
+    color-scheme: light;
+}
+/* Encabezado y pie: conservan la paleta oscura */
+html[data-tema="claro"] header,
+html[data-tema="claro"] footer {
+    --border-color: rgba(148, 163, 184, 0.18);
+    --border-strong: rgba(148, 163, 184, 0.3);
+    --text-main: #f1f5f9;
+    --text-soft: #cbd5e1;
+    --text-muted: #94a3b8;
+    --kpa-cyan: #38bdf8;
+    --kpa-green: #34d399;
+    --warning: #fbbf24;
+    --azul-texto: #60a5fa;
+}
+html[data-tema="claro"] header { background: linear-gradient(180deg, #0f2556 0%, var(--kpa-navy) 100%); box-shadow: 0 6px 18px -10px rgba(15, 23, 42, 0.5); }
+html[data-tema="claro"] footer { background: var(--kpa-navy); }
+html[data-tema="claro"] body { background-image: radial-gradient(1200px 500px at 50% -200px, rgba(37, 99, 235, 0.08), transparent 70%); }
+
+/* Pestañas */
+html[data-tema="claro"] .nav-tabs { background: #ffffff; box-shadow: 0 1px 0 var(--border-color); }
+html[data-tema="claro"] .tab-btn:hover { background: rgba(15, 23, 42, 0.04); }
+html[data-tema="claro"] .tab-btn.active { background: rgba(4, 120, 87, 0.08); }
+@media screen and (max-width: 768px) {
+    html[data-tema="claro"] .tab-btn { background: #f1f5f9 !important; }
+    html[data-tema="claro"] .tab-btn.active { background: rgba(4, 120, 87, 0.1) !important; border-color: rgba(4, 120, 87, 0.55) !important; }
+}
+
+/* Tarjetas */
+html[data-tema="claro"] .card { border-color: var(--border-color); }
+
+/* Inputs */
+html[data-tema="claro"] input[type="text"], html[data-tema="claro"] input[type="password"],
+html[data-tema="claro"] input[type="date"], html[data-tema="claro"] input[type="number"],
+html[data-tema="claro"] select { color-scheme: light; }
+html[data-tema="claro"] input::placeholder { color: #94a3b8; }
+html[data-tema="claro"] input:hover, html[data-tema="claro"] select:hover { border-color: #94a3b8; }
+html[data-tema="claro"] input:focus, html[data-tema="claro"] select:focus { background-color: #ffffff; box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.15); }
+html[data-tema="claro"] select option, html[data-tema="claro"] select optgroup { background: #ffffff; color: var(--text-main); }
+html[data-tema="claro"] .sugerencias-lista { background: #ffffff; box-shadow: 0 14px 28px -12px rgba(15, 23, 42, 0.3); }
+html[data-tema="claro"] .sugerencia-item:hover { background: rgba(37, 99, 235, 0.08); color: var(--text-main); }
+
+/* Botones */
+html[data-tema="claro"] .btn-primary { box-shadow: 0 8px 18px -10px rgba(5, 150, 105, 0.55); }
+html[data-tema="claro"] .btn-cancelar:hover, html[data-tema="claro"] .btn-imprimir-etiqueta:hover { background: rgba(37, 99, 235, 0.06); }
+html[data-tema="claro"] .btn-secundario:hover { background: rgba(3, 105, 161, 0.08); }
+html[data-tema="claro"] .action-btn { background-color: #ffffff; }
+html[data-tema="claro"] .action-grid .action-btn:nth-child(1):not(.active) { --accion: #047857; }
+html[data-tema="claro"] .action-grid .action-btn:nth-child(2):not(.active) { --accion: #dc2626; }
+html[data-tema="claro"] .action-grid .action-btn:nth-child(3):not(.active) { --accion: #1d4ed8; }
+
+/* Tablas */
+html[data-tema="claro"] .table-wrap { background: #ffffff; }
+html[data-tema="claro"] th { background: #f1f5f9; color: #475569; }
+html[data-tema="claro"] tbody tr:nth-child(even) { background: rgba(15, 23, 42, 0.025); }
+html[data-tema="claro"] tbody tr:hover { background: rgba(37, 99, 235, 0.06); }
+html[data-tema="claro"] .inv-componentes li { background: rgba(15, 23, 42, 0.04); }
+html[data-tema="claro"] .leyenda-item { background: #ffffff; border-color: var(--border-color); }
+
+/* Mapa de racks y modal */
+html[data-tema="claro"] .rack-card.ocupado { background: linear-gradient(145deg, #ffffff, #e0f2fe); }
+html[data-tema="claro"] .rack-card.vacio { background: linear-gradient(145deg, #ffffff, #dcfce7); }
+html[data-tema="claro"] .rack-modulo { background: #ffffff; border-color: var(--border-color); box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08); }
+html[data-tema="claro"] .rack-modulo:hover { box-shadow: 0 10px 22px rgba(15, 23, 42, 0.14); }
+html[data-tema="claro"] .rack-modulo-header { background: var(--kpa-navy); }
+html[data-tema="claro"] .rack-modulo-resumen { border-top-color: var(--border-color); }
+html[data-tema="claro"] .modal-rack-overlay { background: rgba(15, 23, 42, 0.55) !important; }
+html[data-tema="claro"] .modal-rack-content { box-shadow: 0 25px 60px rgba(15, 23, 42, 0.35) !important; }
+@media (hover: none) and (pointer: coarse) {
+    html[data-tema="claro"] .rack-modulo:hover { box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08) !important; border-color: var(--border-color) !important; }
+}
+@media screen and (max-width: 768px) {
+    html[data-tema="claro"] #stepOperacion { box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12) !important; }
+}
+
+html[data-tema="claro"] .badge-tiene-espacio { color: #fff !important; }
+
+/* Bitácora */
+html[data-tema="claro"] .nota-bitacora { background: #ffffff; }
+html[data-tema="claro"] .chip-turno { background: rgba(3, 105, 161, 0.08); border-color: rgba(3, 105, 161, 0.3); }
+
+/* Pantalla de bienvenida: siempre azul marino */
+html[data-tema="claro"] #splashKpa { background: radial-gradient(ellipse at center, #0d2350 0%, #0a1c42 45%, #070b14 100%); }
+html[data-tema="claro"] #splashKpa p { color: #cbd5e1; }
+
     </style>
     <!-- LECTOR DE CÓDIGO DE BARRAS INDUSTRIAL -->
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
@@ -953,8 +1147,8 @@ body { min-height: 100dvh; }
         <div style="display: flex; align-items: center; gap: 15px;">
             <img src="logo-kpa.png?v=2" alt="KPA Logo" onerror="this.style.display='none'" style="height: 44px; width: auto; filter: drop-shadow(0 0 8px rgba(30, 58, 138, 0.5));">
              <div>
-                <h1 style="margin: 0; font-size: 22px; font-weight: 900; letter-spacing: 1.5px; line-height: 1.1;">KPA <span style="color: #38bdf8;">// WIP</span></h1>
-                <small style="color: #94a3b8; font-size: 9px; font-weight: 700; letter-spacing: 1px; display: block; margin-top: 2px;">PACKAGING & HANDLING SOLUTIONS</small>
+                <h1 style="margin: 0; font-size: 22px; font-weight: 900; letter-spacing: 1.5px; line-height: 1.1;">KPA <span style="color: var(--kpa-cyan);">// WIP</span></h1>
+                <small style="color: var(--text-muted); font-size: 9px; font-weight: 700; letter-spacing: 1px; display: block; margin-top: 2px;">PACKAGING & HANDLING SOLUTIONS</small>
             </div>
         </div>
 
@@ -967,13 +1161,17 @@ body { min-height: 100dvh; }
                  <span style="color: var(--text-muted); font-size: 11px; font-weight: 700;">TARIMAS:</span> <strong id="kpiTotalTarimas" style="color: var(--kpa-green);">0</strong>
             </div>
             <div style="background: rgba(96, 165, 250, 0.12); border: 1px solid rgba(96, 165, 250, 0.35); padding: 6px 14px; border-radius: 20px; font-size: 12px;">
-                 <span style="color: var(--text-muted); font-size: 11px; font-weight: 700;">RACKS:</span> <strong id="kpiRacksOcupados" style="color: #60a5fa;">0 / 19</strong>
+                 <span style="color: var(--text-muted); font-size: 11px; font-weight: 700;">RACKS:</span> <strong id="kpiRacksOcupados" style="color: var(--azul-texto);">0 / 19</strong>
             </div>
         </div>
 
         <!-- 3. RELOJ Y USUARIO -->
         <div class="header-meta">
             <div class="real-time-clock" id="relojTiempoReal">00:00:00</div>
+            <button type="button" id="btnTema" class="btn-tema" onclick="alternarTema()" aria-label="Cambiar a modo claro" title="Cambiar a modo claro">
+                <svg class="icono-sol" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg>
+                <svg class="icono-luna" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a.6.6 0 0 0-.8-.7A9.5 9.5 0 1 0 21.2 15.4a.6.6 0 0 0-.7-.8z"/></svg>
+            </button>
             <div class="user-badge">
                 Usuario Activo: <strong id="lblUsuarioActivo">No identificado</strong>
             </div>
@@ -990,6 +1188,7 @@ body { min-height: 100dvh; }
         <button id="btnTabPlaneacion" class="tab-btn" onclick="cambiarPestana('planeacion', this)" style="display: none;"> Planeación</button>
         <button id="btnTabCatalogo" class="tab-btn" onclick="cambiarPestana('catalogo', this)" style="display: none;"> Catálogo (Admin)</button>
         <button id="btnTabAuditoria" class="tab-btn" onclick="cambiarPestana('auditoria', this)" style="display: none;"> Auditoría</button>
+        <button id="btnTabBitacora" class="tab-btn" onclick="cambiarPestana('bitacora', this)" style="display: none;"> Bitácora <span id="badgeBitacora" class="badge-bitacora" style="display: none;"></span></button>
         <button id="btnTabContacto" class="tab-btn" data-publica="1" onclick="cambiarPestana('contacto', this)"> Contacto</button>
     </div>
 
@@ -1873,6 +2072,35 @@ body { min-height: 100dvh; }
             </div>
         </div>
 
+        <!-- BITÁCORA DE TURNO (ADMIN, LIDER y MONTACARGUISTA) -->
+        <div id="tab-bitacora" class="tab-content">
+            <div class="card">
+                <h2>
+                    <span>Bitácora de Turno</span>
+                    <button type="button" class="btn-secundario" onclick="cargarBitacora()">Actualizar</button>
+                </h2>
+                <p style="color: var(--text-muted); font-size: 13px; margin: 0 0 18px 0;">
+                    Deja aquí las observaciones del turno para que el siguiente turno las lea y las marque como leídas.
+                </p>
+                <form id="formBitacora" class="bitacora-form" onsubmit="publicarNotaBitacora(event)">
+                    <label for="txtNotaBitacora">Nueva nota <span id="lblTurnoBitacora" class="chip-turno"></span></label>
+                    <textarea id="txtNotaBitacora" rows="4" maxlength="2000" placeholder="Ejemplo: Rack 7 nivel 2 con tarima dañada, ya se reportó a mantenimiento." required></textarea>
+                    <div class="bitacora-form-pie">
+                        <span id="contadorBitacora" class="bitacora-contador">0 / 2000</span>
+                        <button type="submit" id="btnPublicarBitacora" class="btn-primary">Publicar Nota</button>
+                    </div>
+                </form>
+                <div class="bitacora-filtros">
+                    <button type="button" class="filtro-bitacora active" data-filtro="todas" onclick="filtrarBitacora('todas', this)">Todas</button>
+                    <button type="button" class="filtro-bitacora" data-filtro="pendientes" onclick="filtrarBitacora('pendientes', this)">No leídas</button>
+                    <button type="button" class="filtro-bitacora" data-filtro="leidas" onclick="filtrarBitacora('leidas', this)">Leídas</button>
+                </div>
+                <div id="muroBitacora" class="muro-bitacora">
+                    <div class="bitacora-vacia">Sin notas cargadas.</div>
+                </div>
+            </div>
+        </div>
+
        <!-- PESTAÑA 5: CONTACTO Y SOPORTE INDUSTRIAL -->
         <div id="tab-contacto" class="tab-content">
             <!-- PERSONAL EN LÍNEA (con sesión activa) -->
@@ -2375,6 +2603,206 @@ async function guardarEdicionPersonal(e) {
 }
 
 // ==================================================================
+// MODO CLARO / OSCURO (se guarda en este navegador)
+// ==================================================================
+function aplicarTema(tema) {
+    const claro = tema === 'claro';
+    if (claro) document.documentElement.setAttribute('data-tema', 'claro');
+    else document.documentElement.removeAttribute('data-tema');
+    const btn = document.getElementById('btnTema');
+    if (btn) {
+        const txt = claro ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro';
+        btn.setAttribute('aria-label', txt);
+        btn.title = txt;
+    }
+}
+function alternarTema() {
+    const nuevo = document.documentElement.getAttribute('data-tema') === 'claro' ? 'oscuro' : 'claro';
+    try { localStorage.setItem('kpa_tema', nuevo); } catch (e) {}
+    aplicarTema(nuevo);
+}
+document.addEventListener('DOMContentLoaded', () => aplicarTema(document.documentElement.getAttribute('data-tema') === 'claro' ? 'claro' : 'oscuro'));
+
+// ==================================================================
+// BITÁCORA DE TURNO (ADMIN, LIDER y MONTACARGUISTA; PRODUCCION no la ve)
+// ==================================================================
+const ROLES_BITACORA = ['ADMIN', 'LIDER', 'MONTACARGUISTA'];
+let _listaBitacora = [];
+let _filtroBitacora = 'todas';
+let _timerBitacora = null;
+
+function puedeVerBitacora() {
+    return haySesion() && ROLES_BITACORA.includes(String(usuarioActual.rol || '').toUpperCase());
+}
+
+// Turno según la hora del centro de México: 1° 07 a 15, 2° 15 a 23, 3° 23 a 07
+function turnoBitacoraActual() {
+    const hora = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Mexico_City', hour: '2-digit', hourCycle: 'h23' }).format(new Date())) % 24;
+    if (hora >= 7 && hora < 15) return '1°';
+    if (hora >= 15 && hora < 23) return '2°';
+    return '3°';
+}
+
+function actualizarTurnoBitacora() {
+    const chip = document.getElementById('lblTurnoBitacora');
+    if (chip) chip.textContent = `${turnoBitacoraActual()} Turno`;
+}
+
+function aplicarVisibilidadBitacora() {
+    const btn = document.getElementById('btnTabBitacora');
+    const visible = puedeVerBitacora();
+    if (btn) btn.style.display = visible ? '' : 'none';
+    if (_timerBitacora) { clearInterval(_timerBitacora); _timerBitacora = null; }
+    if (!visible) {
+        _listaBitacora = [];
+        renderizarBitacora();
+        actualizarBadgeBitacora();
+        const tab = document.getElementById('tab-bitacora');
+        if (tab && tab.classList.contains('active')) cambiarPestana('operacion', document.getElementById('btnTabOperacion'));
+        return;
+    }
+    if (!usuarioActual.token) return; // Se vuelve a llamar cuando llega el token
+    cargarBitacora(true);
+    _timerBitacora = setInterval(() => cargarBitacora(true), 120000);
+}
+
+function esMiNotaBitacora(n) {
+    return normalizarNombre(n.operador) === normalizarNombre(usuarioActual.nombre);
+}
+
+function actualizarBadgeBitacora() {
+    const badge = document.getElementById('badgeBitacora');
+    if (!badge) return;
+    const pendientes = puedeVerBitacora() ? _listaBitacora.filter(n => n.estado !== 'LEIDO' && !esMiNotaBitacora(n)).length : 0;
+    badge.textContent = pendientes > 99 ? '99+' : String(pendientes);
+    badge.style.display = pendientes ? '' : 'none';
+    badge.title = `${pendientes} nota(s) sin leer`;
+}
+
+async function cargarBitacora(silencioso) {
+    if (!puedeVerBitacora()) return;
+    const muro = document.getElementById('muroBitacora');
+    try {
+        const filas = await fetchConSesion('/api/bitacora?limite=150');
+        _listaBitacora = Array.isArray(filas) ? filas : [];
+        renderizarBitacora();
+    } catch (e) {
+        if (!silencioso && muro) muro.innerHTML = `<div class="bitacora-vacia error">${escHtml(e.message)}</div>`;
+    }
+    actualizarBadgeBitacora();
+}
+
+function filtrarBitacora(filtro, boton) {
+    _filtroBitacora = filtro;
+    document.querySelectorAll('.filtro-bitacora').forEach(b => b.classList.toggle('active', b === boton));
+    renderizarBitacora();
+}
+
+function renderizarBitacora() {
+    const muro = document.getElementById('muroBitacora');
+    if (!muro) return;
+    let lista = _listaBitacora;
+    if (_filtroBitacora === 'pendientes') lista = lista.filter(n => n.estado !== 'LEIDO');
+    if (_filtroBitacora === 'leidas') lista = lista.filter(n => n.estado === 'LEIDO');
+    if (!lista.length) {
+        const vacio = _listaBitacora.length ? 'No hay notas con este filtro.' : 'Todavía no hay notas en la bitácora.';
+        muro.innerHTML = `<div class="bitacora-vacia">${vacio}</div>`;
+        return;
+    }
+    muro.innerHTML = lista.map(n => {
+        const f = fechaHoraMexico(n.fecha_hora);
+        const leida = n.estado === 'LEIDO';
+        const mia = esMiNotaBitacora(n);
+        let accion;
+        if (leida) {
+            const fl = n.leido_en ? fechaHoraMexico(n.leido_en) : null;
+            accion = `<span class="bitacora-leida" title="Leída">${ICONO_PALOMITA} Leída por ${escHtml(n.leido_por || '')}${fl ? ` · ${escHtml(fl.dia)} ${escHtml(fl.hora)}` : ''}</span>`;
+        } else if (mia) {
+            accion = '<span class="bitacora-pendiente">Esperando al siguiente turno</span>';
+        } else {
+            accion = `<button type="button" class="btn-marcar-leido" onclick="marcarNotaLeida(${Number(n.id)}, this)">${ICONO_PALOMITA} Marcar como Leído</button>`;
+        }
+        return `
+            <article class="nota-bitacora${leida ? ' leida' : ''}${mia ? ' mia' : ''}">
+                <div class="nota-bitacora-cab">
+                    <div class="nota-bitacora-autor">
+                        <strong>${escHtml(n.operador)}</strong>
+                        <span class="nota-bitacora-rol">${escHtml(etiquetaRol(n.operador, n.rol))}</span>
+                    </div>
+                    <div class="nota-bitacora-meta">
+                        <span class="chip-turno">${escHtml(n.turno)} Turno</span>
+                        <span>${escHtml(f.dia)}</span>
+                        <span>${escHtml(f.hora)}</span>
+                    </div>
+                </div>
+                <div class="nota-bitacora-texto">${escHtml(n.nota)}</div>
+                <div class="nota-bitacora-pie">
+                    <span class="estado-nota ${leida ? 'leida' : 'no-leida'}">${leida ? 'Leído' : 'No leído'}</span>
+                    ${accion}
+                </div>
+            </article>`;
+    }).join('');
+}
+
+const ICONO_PALOMITA = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+async function publicarNotaBitacora(e) {
+    e.preventDefault();
+    const txt = document.getElementById('txtNotaBitacora');
+    const btn = document.getElementById('btnPublicarBitacora');
+    const nota = txt.value.trim();
+    if (!nota) { txt.focus(); return; }
+    btn.disabled = true;
+    try {
+        const nueva = await fetchConSesion('/api/bitacora', {
+            method: 'POST',
+            body: JSON.stringify({ nota, turno: turnoBitacoraActual() })
+        });
+        txt.value = '';
+        actualizarContadorBitacora();
+        if (nueva && nueva.id && nueva.nota) {
+            _listaBitacora = [nueva, ..._listaBitacora.filter(n => n.id !== nueva.id)];
+            renderizarBitacora();
+            actualizarBadgeBitacora();
+        } else {
+            cargarBitacora();
+        }
+    } catch (err) {
+        alert(err.message);
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+async function marcarNotaLeida(id, boton) {
+    if (boton) boton.disabled = true;
+    try {
+        const act = await fetchConSesion(`/api/bitacora/${id}/leido`, { method: 'PUT' });
+        if (act && act.id) {
+            _listaBitacora = _listaBitacora.map(n => n.id === act.id ? act : n);
+            renderizarBitacora();
+            actualizarBadgeBitacora();
+        } else {
+            cargarBitacora();
+        }
+    } catch (err) {
+        alert(err.message);
+        cargarBitacora(true);
+    }
+}
+
+function actualizarContadorBitacora() {
+    const txt = document.getElementById('txtNotaBitacora');
+    const cont = document.getElementById('contadorBitacora');
+    if (txt && cont) cont.textContent = `${txt.value.length} / 2000`;
+}
+document.addEventListener('DOMContentLoaded', () => {
+    const txt = document.getElementById('txtNotaBitacora');
+    if (txt) txt.addEventListener('input', actualizarContadorBitacora);
+    actualizarTurnoBitacora();
+});
+
+// ==================================================================
 // AUDITORÍA DE ACCESO (SOLO ADMIN 1)
 // ==================================================================
 let _listaAuditoria = [];
@@ -2835,7 +3263,7 @@ function renderizarAuditoria() {
                     ${listaComponentes}
                 </td>
                 <td><strong style="color:var(--warning); font-size: 15px;">${(item.piezas || 0).toLocaleString('es-MX')} pzas</strong></td>
-                <td><span style="color: #60a5fa; font-weight: bold;">${ubicacionLimpia}</span></td>
+                <td><span style="color: var(--azul-texto); font-weight: bold;">${ubicacionLimpia}</span></td>
                 <td>${item.personal || item.nombre_operador || 'Operador KPA'}</td>
                 <td>
                     <div style="margin-bottom: 4px;"><strong>Fecha Registro:</strong> ${fRegistro}</div>
@@ -3551,6 +3979,10 @@ function renderizarAuditoria() {
         pestana = 'operacion';
         elemento = document.getElementById('btnTabOperacion');
     }
+    if (pestana === 'bitacora' && !puedeVerBitacora()) {
+        pestana = 'operacion';
+        elemento = document.getElementById('btnTabOperacion');
+    }
     if (pestana === 'auditoria' && !esSuperAdminActivo()) {
         pestana = 'operacion';
         elemento = document.getElementById('btnTabOperacion');
@@ -3568,6 +4000,7 @@ function renderizarAuditoria() {
     if (pestana === 'lote6') cargarLote6();
     if (pestana === 'piso') cargarPiso();
     if (pestana === 'auditoria') cargarAuditoria();
+    if (pestana === 'bitacora') { actualizarTurnoBitacora(); cargarBitacora(); }
     if (pestana === 'contacto') { renderizarEnLineaContacto(); if (haySesion()) cargarPersonalEnLinea(); }
 
     window.scrollTo(0, 0);
@@ -4326,8 +4759,8 @@ document.addEventListener('click', (e) => {
                                     <span style="font-size: 10px; background: var(--danger); color: #fff; padding: 2px 6px; border-radius: 4px; font-weight: bold;"> LLENO AL TOPE</span>
                                 </div>
                                 <div style="color: var(--warning); font-weight: bold; font-size: 13px; margin-top: 4px;">${proyectos}</div>
-                                <div style="font-size: 11px; color: #fff;">${totalPzas} pzas • ${items.length} tarima(s)</div>
-                                <small style="color: #fca5a5; font-size: 10px;">No cabe más material aquí</small>
+                                <div style="font-size: 11px; color: var(--text-main);">${totalPzas} pzas • ${items.length} tarima(s)</div>
+                                <small style="color: var(--danger); font-size: 10px;">No cabe más material aquí</small>
                             </div>
                         `;
                     } else {
@@ -4335,11 +4768,11 @@ document.addEventListener('click', (e) => {
                             <div class="hueco-slot ocupado" style="border: 2px solid var(--warning); background: rgba(245, 158, 11, 0.18); padding: 14px; border-radius: 10px; text-align: left;">
                                 <div style="display: flex; justify-content: space-between; align-items: center;">
                                     <strong style="font-size: 11px; color: var(--warning);">${nombreLado}</strong>
-                                    <span style="font-size: 10px; background: var(--warning); color: #000; padding: 2px 6px; border-radius: 4px; font-weight: bold;"> TIENE ESPACIO</span>
+                                    <span class="badge-tiene-espacio" style="font-size: 10px; background: var(--warning); color: #000; padding: 2px 6px; border-radius: 4px; font-weight: bold;"> TIENE ESPACIO</span>
                                 </div>
                                 <div style="color: var(--warning); font-weight: bold; font-size: 13px; margin-top: 4px;">${proyectos}</div>
-                                <div style="font-size: 11px; color: #fff;">${totalPzas} pzas • ${items.length} tarima(s)</div>
-                                <small style="color: #fef08a; font-size: 10px;">Cabe otra tarima en este lado</small>
+                                <div style="font-size: 11px; color: var(--text-main);">${totalPzas} pzas • ${items.length} tarima(s)</div>
+                                <small style="color: var(--warning); font-size: 10px;">Cabe otra tarima en este lado</small>
                             </div>
                         `;
                     }
@@ -4419,6 +4852,7 @@ document.addEventListener('click', (e) => {
             renderizarTablaPersonal();
             aplicarVisibilidadForecast();
             aplicarVisibilidadSuperAdmin();
+            aplicarVisibilidadBitacora();
             aplicarBloqueoSesion();
         }
 
@@ -4547,6 +4981,7 @@ document.addEventListener('click', (e) => {
                 usuarioActual.token = data.token;
                 if (recordar) localStorage.setItem('kpa_usuario_activo', JSON.stringify(usuarioActual));
                 aplicarVisibilidadSuperAdmin();
+                aplicarVisibilidadBitacora();
                 if (usuarioActual.rol !== 'ADMIN') return;
                 const tabUbicar = document.getElementById('tab-ubicar');
                 if (tabUbicar && tabUbicar.classList.contains('active')) actualizarTarjetaForecast();
@@ -4959,6 +5394,7 @@ document.addEventListener('click', (e) => {
             _setOnline = new Set();
             _listaOnline = [];
             aplicarVisibilidadSuperAdmin();
+            aplicarVisibilidadBitacora();
             cerrarModalEditarPersonal();
             aplicarBloqueoSesion();
 
@@ -5478,7 +5914,7 @@ document.addEventListener('click', (e) => {
                     <tr>
                         <td><strong style="color: var(--kpa-cyan); font-size: 14px;">${(item.proyecto || 'EXP').toUpperCase()}</strong></td>
                         <td><strong style="color: var(--warning); font-size: 15px;">${item.piezas || 0} pzas</strong></td>
-                        <td><span style="color: #cbd5e1;"> ${referencia}</span></td>
+                        <td><span style="color: var(--text-soft);"> ${referencia}</span></td>
                         <td>${item.personal || item.nombre_operador || 'Operador'}</td>
                         <td>
                             <div><strong>Reg:</strong> ${fReg}</div>
@@ -5763,13 +6199,13 @@ document.addEventListener('click', (e) => {
 
             if (proy && compFinal === '__VARIOS_COMPONENTES__') {
                 vista.style.display = 'block';
-                vista.innerHTML = `Varios componentes de <span style="color: #fff; font-size: 13px;">${escaparHtmlEtiqueta(proy)}</span>`;
+                vista.innerHTML = `Varios componentes de <span style="color: var(--text-main); font-size: 13px;">${escaparHtmlEtiqueta(proy)}</span>`;
             } else if (proy && compFinal === '__TARIMA_COMPLETA__') {
                 vista.style.display = 'block';
-                vista.innerHTML = `Tarima completa de <span style="color: #fff; font-size: 13px;">${escaparHtmlEtiqueta(proy)}</span>`;
+                vista.innerHTML = `Tarima completa de <span style="color: var(--text-main); font-size: 13px;">${escaparHtmlEtiqueta(proy)}</span>`;
             } else if (proy && compFinal) {
                 vista.style.display = 'block';
-                vista.innerHTML = `<span style="color: #fff; font-size: 13px;">${proy}-${compFinal}</span>`;
+                vista.innerHTML = `<span style="color: var(--text-main); font-size: 13px;">${proy}-${compFinal}</span>`;
             } else {
                 vista.style.display = 'none';
             }
@@ -5923,7 +6359,7 @@ document.addEventListener('click', (e) => {
                         <td><span style="color: ${esSalida ? 'var(--danger)' : 'var(--kpa-green)'}; font-weight: bold;">${item.tipo_movimiento}</span></td>
                         <td><strong style="color: var(--warning);">${item.piezas || 0} pzas</strong></td>
                         <td>${item.nombre_operador || item.personal || 'Operador'}</td>
-                        <td><small style="color: #cbd5e1;">${item.ubicacion_destino || item.ubicacion_origen || 'Lote 6'}</small></td>
+                        <td><small style="color: var(--text-soft);">${item.ubicacion_destino || item.ubicacion_origen || 'Lote 6'}</small></td>
                         <td>${fechaLegible}</td>
                         <td>${botonEliminar}</td>
                     </tr>
@@ -6013,7 +6449,7 @@ document.addEventListener('click', (e) => {
                     <tr>
                         <td><strong style="color: var(--kpa-cyan); font-size: 14px;">${(item.proyecto || 'EXP').toUpperCase()}</strong></td>
                         <td><strong style="color: var(--warning); font-size: 15px;">${item.piezas || 0} pzas</strong></td>
-                        <td><span style="color: #cbd5e1;"> ${referencia}</span></td>
+                        <td><span style="color: var(--text-soft);"> ${referencia}</span></td>
                         <td>${item.personal || item.nombre_operador || 'Operador'}</td>
                         <td>
                             <div><strong>Reg:</strong> ${fReg}</div>
@@ -6086,7 +6522,7 @@ document.addEventListener('click', (e) => {
                         <td><span style="color: ${esSalida ? 'var(--danger)' : 'var(--kpa-green)'}; font-weight: bold;">${item.tipo_movimiento}</span></td>
                         <td><strong style="color: var(--warning);">${item.piezas || 0} pzas</strong></td>
                         <td>${item.nombre_operador || item.personal || 'Operador'}</td>
-                        <td><small style="color: #cbd5e1;">${item.ubicacion_destino || item.ubicacion_origen || 'Piso'}</small></td>
+                        <td><small style="color: var(--text-soft);">${item.ubicacion_destino || item.ubicacion_origen || 'Piso'}</small></td>
                         <td>${fechaLegible}</td>
                         <td>${botonEliminar}</td>
                     </tr>
