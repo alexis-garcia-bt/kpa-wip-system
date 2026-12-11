@@ -1846,13 +1846,18 @@ app.get('/api/auditoria/accesos', soloSuperAdmin, (req, res) => {
     );
 });
 
-// Edición rápida de nombre y PIN desde Contacto. Solo el Super Admin.
+// Edición de nombre, rol y PIN desde Personal & Accesos. Solo el Super Admin.
 app.put('/api/personal/:id', soloSuperAdmin, (req, res) => {
     const id = parseInt(req.params.id, 10);
     if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID no válido' });
     const nombreNuevo = req.body && req.body.nombre != null ? normalizarNombre(req.body.nombre) : null;
     const pinNuevo = req.body && req.body.pin != null ? String(req.body.pin).trim().toUpperCase() : null;
-    if (!nombreNuevo && !pinNuevo) return res.status(400).json({ error: 'No hay cambios que guardar' });
+    const rolNuevo = req.body && req.body.rol != null ? String(req.body.rol).trim().toUpperCase() : null;
+    if (!nombreNuevo && !pinNuevo && !rolNuevo) return res.status(400).json({ error: 'No hay cambios que guardar' });
+    const ROLES_VALIDOS = ['ADMIN', 'LIDER', 'MONTACARGUISTA', 'PRODUCCION'];
+    if (rolNuevo !== null && !ROLES_VALIDOS.includes(rolNuevo)) {
+        return res.status(400).json({ error: 'Rol no válido. Usa ADMIN, LIDER, MONTACARGUISTA o PRODUCCION' });
+    }
     if (nombreNuevo && (nombreNuevo.length < 3 || nombreNuevo.length > 60 || !/^[A-ZÁÉÍÓÚÜÑ ]+$/.test(nombreNuevo))) {
         return res.status(400).json({ error: 'El nombre solo puede llevar letras y espacios (3 a 60 caracteres)' });
     }
@@ -1866,6 +1871,12 @@ app.put('/api/personal/:id', soloSuperAdmin, (req, res) => {
         const nombreActual = normalizarNombre(fila.nombre || fila.nombre_operador);
         const colNombre = fila.nombre !== undefined ? 'nombre' : 'nombre_operador';
         const colPin = fila.pin !== undefined ? 'pin' : (fila.password !== undefined ? 'password' : 'pin');
+        const colRol = fila.rol !== undefined ? 'rol' : (fila.tipo !== undefined ? 'tipo' : 'rol');
+        const rolActual = String(fila.rol || fila.tipo || '').toUpperCase().trim();
+        const cambiaRol = rolNuevo && rolNuevo !== rolActual;
+        if (cambiaRol && esSuperAdmin(nombreActual)) {
+            return res.status(400).json({ error: 'El rol del Super Admin no se puede cambiar' });
+        }
 
         const cambiaNombre = nombreNuevo && nombreNuevo !== nombreActual;
         if (cambiaNombre && esSuperAdmin(nombreActual)) {
@@ -1879,16 +1890,17 @@ app.put('/api/personal/:id', soloSuperAdmin, (req, res) => {
             const sets = [];
             const valores = [];
             if (cambiaNombre) { sets.push(`${colNombre} = ?`); valores.push(nombreNuevo); }
+            if (cambiaRol) { sets.push(`${colRol} = ?`); valores.push(rolNuevo); }
             if (pinNuevo !== null) { sets.push(`${colPin} = ?`); valores.push(pinNuevo); }
             if (!sets.length) return res.json({ success: true, sin_cambios: true });
             valores.push(id);
             db.query(`UPDATE operadores SET ${sets.join(', ')} WHERE ${colId} = ?`, valores, (err) => {
                 if (err) return res.status(500).json({ error: 'No se pudo guardar el cambio' });
-                res.json({ success: true, nombre: cambiaNombre ? nombreNuevo : nombreActual });
+                res.json({ success: true, nombre: cambiaNombre ? nombreNuevo : nombreActual, rol: cambiaRol ? rolNuevo : rolActual });
                 avisarTelegram(() => textoPersonal('EDICION', {
                     id,
                     nombre: cambiaNombre ? `${nombreActual} (ahora ${nombreNuevo})` : nombreActual,
-                    rol: fila.rol || fila.tipo,
+                    rol: cambiaRol ? `${rolActual} (ahora ${rolNuevo})` : rolActual,
                     pinCambiado: pinNuevo !== null
                 }, `${req.adminNombre} (SUPER ADMIN)`));
             });

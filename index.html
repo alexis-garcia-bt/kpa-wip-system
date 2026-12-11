@@ -292,6 +292,23 @@
         }
         .btn-secundario:hover { background: rgba(56, 189, 248, 0.12); }
 
+        /* Personal & Accesos: Editar (azul) junto a Eliminar */
+        .acciones-personal { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+        .btn-editar {
+            background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%); color: #fff;
+            border: 1px solid rgba(96, 165, 250, 0.5);
+            padding: 8px 16px; border-radius: 10px; font-weight: 700; cursor: pointer; font-size: 12px; font-family: inherit;
+            box-shadow: 0 6px 14px -8px rgba(37, 99, 235, 0.8);
+        }
+        .btn-editar:hover { background: linear-gradient(180deg, #60a5fa 0%, #2563eb 100%); }
+        .modal-acciones { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .modal-acciones .btn-primary { padding: 14px; font-size: 14px; }
+        .btn-cancelar {
+            background: transparent; color: var(--text-soft); border: 1px solid var(--border-strong);
+            padding: 14px; border-radius: var(--radius-md); font-weight: 800; font-size: 14px; cursor: pointer; font-family: inherit;
+        }
+        .btn-cancelar:hover { background: rgba(255, 255, 255, 0.05); }
+
         /* Personal en línea (Contacto) */
         .chip-en-linea {
             font-size: 11px; font-weight: 800; color: var(--kpa-green); background: rgba(52, 211, 153, 0.12);
@@ -1863,7 +1880,6 @@ body { min-height: 100dvh; }
                     <span>Personal en Línea</span>
                     <span style="display: flex; align-items: center; gap: 10px;">
                         <span id="kpiContactoOnline" class="chip-en-linea">0 en línea</span>
-                        <button type="button" id="btnEditarPersonalContacto" class="btn-secundario" onclick="abrirModalEditarPersonal()" style="display: none;">Editar</button>
                     </span>
                 </h2>
                 <div id="listaEnLineaContacto" class="lista-en-linea">
@@ -1992,32 +2008,41 @@ body { min-height: 100dvh; }
             </div>
         </div>
     </div>
-    <!-- VENTANA EDITAR PERSONAL (SOLO SUPER ADMIN, DESDE CONTACTO) -->
+    <!-- VENTANA EDITAR PERSONAL (SOLO SUPER ADMIN, DESDE PERSONAL & ACCESOS) -->
     <div id="modalEditarPersonal" class="modal-rack-overlay" style="display: none;" onclick="cerrarModalEditarPersonal(event)">
         <div class="modal-rack-content" onclick="event.stopPropagation()" style="max-width: 460px !important;">
             <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 18px;">
                 <div>
                     <h2 style="margin: 0; font-size: 19px; color: var(--kpa-cyan); border: none; padding: 0;">Editar Personal</h2>
-                    <span style="font-size: 12px; color: var(--text-muted);">Cambia el nombre o el PIN de acceso</span>
+                    <span id="editarPersonalSubtitulo" style="font-size: 12px; color: var(--text-muted);">Cambia el nombre, el rol o el PIN de acceso</span>
                 </div>
                 <button type="button" onclick="cerrarModalEditarPersonal()" style="background: var(--danger); color: #fff; border: none; width: 36px; height: 36px; border-radius: 50%; font-size: 18px; font-weight: bold; cursor: pointer;">✕</button>
             </div>
             <form onsubmit="guardarEdicionPersonal(event)">
+                <input type="hidden" id="editarPersonalId">
                 <div class="form-group">
-                    <label for="editarPersonalSelect">Operador:</label>
-                    <select id="editarPersonalSelect" required onchange="seleccionarPersonalEditar()"></select>
-                </div>
-                <div class="form-group">
-                    <label for="editarPersonalNombre">Nombre completo:</label>
+                    <label for="editarPersonalNombre">Nombre Completo:</label>
                     <input type="text" id="editarPersonalNombre" required maxlength="60" oninput="this.value = this.value.toUpperCase()">
-                    <small id="avisoNombreSuperAdmin" style="display: none; color: var(--text-muted); font-size: 11px;">El nombre del Super Admin no se cambia desde aquí.</small>
                 </div>
                 <div class="form-group">
-                    <label for="editarPersonalPin">Nuevo PIN (déjalo vacío para no cambiarlo):</label>
-                    <input type="text" id="editarPersonalPin" maxlength="15" autocomplete="off" oninput="this.value = this.value.toUpperCase().replace(/\s/g, '')">
+                    <label for="editarPersonalRol">Rol:</label>
+                    <select id="editarPersonalRol" required>
+                        <option value="ADMIN">ADMIN</option>
+                        <option value="LIDER">LIDER</option>
+                        <option value="MONTACARGUISTA">MONTACARGUISTA</option>
+                        <option value="PRODUCCION">PRODUCCION</option>
+                    </select>
                 </div>
+                <div class="form-group">
+                    <label for="editarPersonalPin">PIN de Acceso:</label>
+                    <input type="text" id="editarPersonalPin" required maxlength="15" autocomplete="off" oninput="this.value = this.value.toUpperCase().replace(/\s/g, '')">
+                </div>
+                <small id="avisoNombreSuperAdmin" style="display: none; color: var(--text-muted); font-size: 11px; margin: -10px 0 14px; ">Del Super Admin solo se puede cambiar el PIN.</small>
                 <div id="statusEditarPersonal" style="min-height: 18px; margin-bottom: 12px; font-size: 13px; font-weight: 700; text-align: center;"></div>
-                <button type="submit" id="btnGuardarEdicionPersonal" class="btn-primary" style="width: 100%; padding: 14px; font-weight: 800;">Guardar cambios</button>
+                <div class="modal-acciones">
+                    <button type="button" class="btn-cancelar" onclick="cerrarModalEditarPersonal()">Cancelar</button>
+                    <button type="submit" id="btnGuardarEdicionPersonal" class="btn-primary">Guardar</button>
+                </div>
             </form>
         </div>
     </div>
@@ -2179,8 +2204,8 @@ function aplicarVisibilidadSuperAdmin() {
     const superAdmin = esSuperAdminActivo();
     const btnAud = document.getElementById('btnTabAuditoria');
     if (btnAud) btnAud.style.display = superAdmin ? 'block' : 'none';
-    const btnEditar = document.getElementById('btnEditarPersonalContacto');
-    if (btnEditar) btnEditar.style.display = superAdmin ? 'inline-block' : 'none';
+    // Los botones Editar de la tabla de Personal dependen de esto: se vuelve a dibujar
+    renderizarTablaPersonal();
     if (!superAdmin) {
         _listaAuditoria = [];
         const tbody = document.getElementById('tablaAuditoriaBody');
@@ -2248,21 +2273,36 @@ function renderizarEnLineaContacto() {
 }
 
 // ==================================================================
-// EDITAR NOMBRE Y PIN DESDE CONTACTO (SOLO SUPER ADMIN)
+// EDITAR NOMBRE, ROL Y PIN DESDE PERSONAL & ACCESOS (SOLO SUPER ADMIN)
 // ==================================================================
 function personalOrdenadoPorId() {
     return [...listaPersonalGlobal].sort((a, b) => (Number(a.id_operador || a.id) || 0) - (Number(b.id_operador || b.id) || 0));
 }
 
-async function abrirModalEditarPersonal() {
+function buscarPersonalPorId(id) {
+    return listaPersonalGlobal.find(x => Number(x.id_operador || x.id) === Number(id));
+}
+
+function abrirModalEditarPersonal(id) {
     if (!esSuperAdminActivo()) return;
-    await cargarPersonalBD();
-    const select = document.getElementById('editarPersonalSelect');
-    const lista = personalOrdenadoPorId();
-    select.innerHTML = lista.map((p, i) => `<option value="${Number(p.id_operador || p.id)}">${i + 1}. ${escHtml(p.nombre)} (${escHtml(p.rol)})</option>`).join('');
+    const p = buscarPersonalPorId(id);
+    if (!p) return;
+    const esSuper = esSuperAdminNombre(p.nombre);
+    document.getElementById('editarPersonalId').value = String(id);
+    const inputNombre = document.getElementById('editarPersonalNombre');
+    const selectRol = document.getElementById('editarPersonalRol');
+    inputNombre.value = p.nombre;
+    selectRol.value = String(p.rol || '').toUpperCase();
+    // El Super Admin no puede cambiar su nombre ni quitarse el rol ADMIN
+    inputNombre.readOnly = esSuper;
+    selectRol.disabled = esSuper;
+    inputNombre.style.opacity = esSuper ? '0.6' : '1';
+    selectRol.style.opacity = esSuper ? '0.6' : '1';
+    document.getElementById('avisoNombreSuperAdmin').style.display = esSuper ? 'block' : 'none';
+    document.getElementById('editarPersonalPin').value = (p.pin && String(p.pin).trim()) || '';
     document.getElementById('statusEditarPersonal').textContent = '';
-    seleccionarPersonalEditar();
     document.getElementById('modalEditarPersonal').style.display = 'flex';
+    setTimeout(() => (esSuper ? document.getElementById('editarPersonalPin') : inputNombre).focus(), 50);
 }
 
 function cerrarModalEditarPersonal(e) {
@@ -2273,30 +2313,20 @@ function cerrarModalEditarPersonal(e) {
     if (pin) pin.value = '';
 }
 
-function seleccionarPersonalEditar() {
-    const id = Number(document.getElementById('editarPersonalSelect').value);
-    const p = listaPersonalGlobal.find(x => Number(x.id_operador || x.id) === id);
-    const inputNombre = document.getElementById('editarPersonalNombre');
-    inputNombre.value = p ? p.nombre : '';
-    const esSuper = p && esSuperAdminNombre(p.nombre);
-    inputNombre.readOnly = !!esSuper;
-    inputNombre.style.opacity = esSuper ? '0.6' : '1';
-    document.getElementById('avisoNombreSuperAdmin').style.display = esSuper ? 'block' : 'none';
-    document.getElementById('editarPersonalPin').value = '';
-    document.getElementById('statusEditarPersonal').textContent = '';
-}
-
 async function guardarEdicionPersonal(e) {
     e.preventDefault();
     if (!esSuperAdminActivo()) return;
-    const id = Number(document.getElementById('editarPersonalSelect').value);
-    const p = listaPersonalGlobal.find(x => Number(x.id_operador || x.id) === id);
+    const id = Number(document.getElementById('editarPersonalId').value);
+    const p = buscarPersonalPorId(id);
+    if (!p) return;
     const nombre = normalizarNombre(document.getElementById('editarPersonalNombre').value);
+    const rol = document.getElementById('editarPersonalRol').value;
     const pin = document.getElementById('editarPersonalPin').value.trim().toUpperCase();
     const status = document.getElementById('statusEditarPersonal');
     const cuerpo = {};
-    if (p && nombre && nombre !== normalizarNombre(p.nombre)) cuerpo.nombre = nombre;
-    if (pin) cuerpo.pin = pin;
+    if (nombre && nombre !== normalizarNombre(p.nombre)) cuerpo.nombre = nombre;
+    if (rol && rol !== String(p.rol || '').toUpperCase()) cuerpo.rol = rol;
+    if (pin && pin !== String(p.pin || '').trim().toUpperCase()) cuerpo.pin = pin;
     if (!Object.keys(cuerpo).length) {
         status.style.color = 'var(--text-muted)';
         status.textContent = 'No hay cambios que guardar.';
@@ -2308,16 +2338,16 @@ async function guardarEdicionPersonal(e) {
     status.textContent = 'Guardando';
     try {
         await fetchConSesion(`/api/personal/${id}`, { method: 'PUT', body: JSON.stringify(cuerpo) });
-        status.style.color = 'var(--kpa-green)';
-        status.textContent = cuerpo.pin ? 'Cambios guardados. Comparte el nuevo PIN con la persona.' : 'Cambios guardados.';
-        document.getElementById('editarPersonalPin').value = '';
         await cargarPersonalBD();
         filtrarPersonalPorRol();
-        const select = document.getElementById('editarPersonalSelect');
-        const lista = personalOrdenadoPorId();
-        select.innerHTML = lista.map((x, i) => `<option value="${Number(x.id_operador || x.id)}">${i + 1}. ${escHtml(x.nombre)} (${escHtml(x.rol)})</option>`).join('');
-        select.value = String(id);
         cargarPersonalEnLinea();
+        cerrarModalEditarPersonal();
+        const aviso = document.getElementById('statusPersonal');
+        if (aviso) {
+            aviso.style.color = 'var(--kpa-green)';
+            aviso.textContent = cuerpo.pin ? `Cambios guardados para ${cuerpo.nombre || p.nombre}. Comparte el nuevo PIN con la persona.` : `Cambios guardados para ${cuerpo.nombre || p.nombre}.`;
+            setTimeout(() => { aviso.textContent = ''; }, 4500);
+        }
     } catch (err) {
         status.style.color = 'var(--danger)';
         status.textContent = err.message;
@@ -4953,6 +4983,7 @@ document.addEventListener('click', (e) => {
             }
             // Solo ALEXIS GARCIA tiene permiso de ver las contraseñas reales
             const soyAlexis = usuarioActual.nombre.toUpperCase().includes('ALEXIS GARCIA');
+            const puedeEditar = esSuperAdminActivo();
 
             // Ordenada por ID y numerada del 1 al N (los saltos son de usuarios eliminados);
             // el ID real de la base de datos queda en el tooltip
@@ -4968,9 +4999,12 @@ document.addEventListener('click', (e) => {
 
                 // Solo protege tu cuenta de no ser eliminada
                 const esAdminPrincipal = p.nombre.toUpperCase().includes('ALEXIS GARCIA');
-                const botonAccion = esAdminPrincipal 
-                    ? '<span style="color: var(--kpa-green); font-size: 11px; font-weight: bold;">Super Admin</span>' 
-                    : `<button onclick="eliminarPersonal(${p.id_operador || p.id})" class="btn-danger" style="cursor: pointer;">Eliminar</button>`;
+                const idFila = Number(p.id_operador || p.id);
+                // Editar (azul) solo para el Super Admin, junto a Eliminar
+                const botonEditar = puedeEditar ? `<button type="button" onclick="abrirModalEditarPersonal(${idFila})" class="btn-editar">Editar</button>` : '';
+                const botonAccion = `<div class="acciones-personal">${botonEditar}${esAdminPrincipal
+                    ? '<span style="color: var(--kpa-green); font-size: 11px; font-weight: bold;">Super Admin</span>'
+                    : `<button onclick="eliminarPersonal(${idFila})" class="btn-danger" style="cursor: pointer;">Eliminar</button>`}</div>`;
 
                     tbody.innerHTML += `
                         <tr data-nombre="${normalizarNombre(p.nombre)}">
