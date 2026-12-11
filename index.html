@@ -3169,6 +3169,8 @@ async function cargarPersonalEnLinea() {
     }
 
     try {
+        // Catálogo vigente en la BD (recetas_proyectos). Si el proyecto no está, la lista sale vacía
+        // y el operador lo puede escribir a mano sin ningún error.
         const res = await fetch(`${API_URL}/api/sugerencias?q=${encodeURIComponent(texto)}`);
         if (res.ok) { 
             const sugerencias = await res.json();
@@ -3195,9 +3197,11 @@ function mostrarListaSugerencias(items) {
         div.className = 'sugerencia-item';
         div.style.padding = '10px 14px';
         div.style.cursor = 'pointer';
+        // Los textos vienen del Excel del Master (BD): se escapan antes de pintarlos
+        const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         div.innerHTML = `
-            <strong style="color: var(--kpa-green);">${item.id_proyecto}</strong> 
-            <span style="color: var(--text-muted); font-size: 12px; margin-left: 8px;">— ${item.nombre_producto || 'Material WIP'}</span>
+            <strong style="color: var(--kpa-green);">${esc(item.id_proyecto)}</strong> 
+            <span style="color: var(--text-muted); font-size: 12px; margin-left: 8px;">— ${esc(item.nombre_producto || 'Material WIP')}</span>
         `;
         div.onclick = () => { 
             document.getElementById('proyectoInput').value = item.id_proyecto; 
