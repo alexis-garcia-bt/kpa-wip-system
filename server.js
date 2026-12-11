@@ -1348,20 +1348,51 @@ app.delete('/api/movimientos/:id', (req, res) => {
     });});
     });
 });
-// Carga el catálogo limpio desde el archivo JSON
+// Autocompletado del buscador de proyecto (Operación WIP).
+// Lee el catálogo de recetas_proyectos (lo que el ADMIN importó del Master Ingeniería), ya no
+// proyectosMaster.json. Lo usan todos los operadores, por eso no pide ADMIN.
+// Un proyecto que no está en el catálogo simplemente no sale en la lista: se puede escribir a mano.
+const CACHE_SUGERENCIAS_MS = 60 * 1000;
+let cacheSugerencias = { datos: null, hasta: 0, pendiente: null };
+function invalidarCatalogoSugerencias() { cacheSugerencias = { datos: null, hasta: 0, pendiente: null }; }
 
-const CATALOGO_MASTER_KPA = require('./proyectosMaster.json');
+function cargarCatalogoSugerencias() {
+    if (cacheSugerencias.datos && Date.now() < cacheSugerencias.hasta) return Promise.resolve(cacheSugerencias.datos);
+    if (cacheSugerencias.pendiente) return cacheSugerencias.pendiente;
+    const actual = cacheSugerencias;
+    actual.pendiente = new Promise((resolve) => {
+        db.query("SELECT proyecto, componente, nombre_producto FROM recetas_proyectos ORDER BY id", (err, filas) => {
+            actual.pendiente = null;
+            if (err) {
+                console.log(" [KPA Sugerencias]", err.message);
+                return resolve(actual.datos || []); // sin BD: lista vacía (o la última buena), nunca error
+            }
+            const porProyecto = new Map(); // conserva el orden del Excel
+            for (const f of filas || []) {
+                let p = porProyecto.get(f.proyecto);
+                if (!p) porProyecto.set(f.proyecto, p = { id: f.proyecto, desc: null, componentes: [] });
+                if (!p.desc && f.nombre_producto) p.desc = f.nombre_producto;
+                p.componentes.push(f.componente);
+            }
+            const datos = [...porProyecto.values()].map(p => ({ id: p.id, desc: p.desc || p.id, comp: p.componentes.join(', ') || 'GENERAL' }));
+            if (cacheSugerencias === actual) { actual.datos = datos; actual.hasta = Date.now() + CACHE_SUGERENCIAS_MS; }
+            resolve(datos);
+        });
+    });
+    return actual.pendiente;
+}
 
-app.get('/api/sugerencias', (req, res) => {
+app.get('/api/sugerencias', async (req, res) => {
     const q = (req.query.q || '').toUpperCase().trim();
     if (!q || q.length < 1) return res.json([]);
 
     const qNum = q.replace(/^EXP0*/i, '').trim();
+    const catalogo = await cargarCatalogoSugerencias();
 
-    const filtrados = CATALOGO_MASTER_KPA.filter(item => {
+    const filtrados = catalogo.filter(item => {
         const idSinEXP = (item.id || '').replace(/^EXP0*/i, '');
-        return (item.id && item.id.toUpperCase().includes(q)) || 
-               (item.desc && item.desc.toUpperCase().includes(q)) || 
+        return (item.id && item.id.toUpperCase().includes(q)) ||
+               (item.desc && item.desc.toUpperCase().includes(q)) ||
                (item.comp && item.comp.toUpperCase().includes(q)) ||
                (qNum && idSinEXP.includes(qNum));
     });
@@ -1370,9 +1401,10 @@ app.get('/api/sugerencias', (req, res) => {
         id: item.id,
         id_proyecto: item.id,
         desc: item.desc,
-        nombre_producto: `${item.desc} [${item.comp}]`
+        nombre_producto: `${item.desc} [${item.comp}]`,
+        componentes: item.comp.split(', ')
     }));
-    
+
     res.json(respuesta);
 });
 // =====================================================================
@@ -1669,12 +1701,17 @@ db.query(`
         proyecto             VARCHAR(100) NOT NULL,
         componente           VARCHAR(60)  NOT NULL,
         cantidad_por_unidad  INT          NOT NULL,
+        nombre_producto      VARCHAR(255) NULL,
         actualizado_en       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
         UNIQUE KEY uq_receta (proyecto, componente)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 `, (err) => {
-    if (err) console.log("Nota recetas_proyectos:", err.message);
-    else console.log(" [KPA BD]: Tabla 'recetas_proyectos' verificada.");
+    if (err) return console.log("Nota recetas_proyectos:", err.message);
+    console.log(" [KPA BD]: Tabla 'recetas_proyectos' verificada.");
+    // Tablas creadas antes de guardar el nombre del producto: se agrega la columna una sola vez.
+    db.query("ALTER TABLE recetas_proyectos ADD COLUMN nombre_producto VARCHAR(255) NULL AFTER cantidad_por_unidad", (errAlt) => {
+        if (errAlt && errAlt.code !== 'ER_DUP_FIELDNAME') console.log("Nota recetas_proyectos.nombre_producto:", errAlt.message);
+    });
 });
 
 // Historial de importaciones del Master Ingeniería (quién subió qué archivo y cuándo)
@@ -1711,25 +1748,41 @@ function extraerRecetas(buffer) {
     if (!filas.length) throw new ErrorImportacion(`La hoja ${HOJA_RECETAS} está vacía.`);
     // Ubica los encabezados por nombre (si alguien mueve columnas sigue funcionando); si no, usa E / T / X
     const filaEnc = filas.find(f => Object.values(f.celdas).some(v => limpiarClave(v, 40) === 'REFERENCIA'));
-    const col = { referencia: 'E', componente: 'T', cantidad: COLUMNA_CANTIDAD_RECETA.letra };
+    const col = { cliente: 'A', nombre: 'B', referencia: 'E', componente: 'T', cantidad: COLUMNA_CANTIDAD_RECETA.letra };
     if (filaEnc) {
         for (const [letra, v] of Object.entries(filaEnc.celdas)) {
             const t = limpiarClave(v, 40);
             if (t === 'REFERENCIA') col.referencia = letra;
+            else if (t === 'CLIENTE') col.cliente = letra;
+            else if (t === 'NOMBRE DEL PRODUCTO') col.nombre = letra;
             else if (t === 'COMPONENTE') col.componente = letra;
             else if (t === COLUMNA_CANTIDAD_RECETA.encabezado) col.cantidad = letra;
         }
     }
     const desde = filaEnc ? filaEnc.numero : 0;
     const recetas = {};
+    const nombres = {};
     const omitidas = [];
     let filasLeidas = 0;
+    // En el Master el NOMBRE DEL PRODUCTO y el CLIENTE vienen solo en la primera fila de cada proyecto
+    // (celdas combinadas); se arrastran a las filas siguientes igual que hacía generarCatalogo.js.
+    let ultimoNombre = '';
+    let ultimoCliente = '';
     for (const f of filas) {
         if (f.numero <= desde) continue;
         const proyecto = limpiarClave(f.celdas[col.referencia], 100);
         const componente = limpiarClave(f.celdas[col.componente], 60);
+        const nombreFila = String(f.celdas[col.nombre] == null ? '' : f.celdas[col.nombre]).replace(/\s+/g, ' ').trim();
+        const clienteFila = String(f.celdas[col.cliente] == null ? '' : f.celdas[col.cliente]).replace(/\s+/g, ' ').trim();
+        if (nombreFila) ultimoNombre = nombreFila;
+        if (clienteFila) ultimoCliente = clienteFila;
         if (!proyecto && !componente) continue;
         filasLeidas++;
+        if (proyecto && !nombres[proyecto] && ultimoNombre) {
+            let nombre = ultimoNombre;
+            if (ultimoCliente && !nombre.toUpperCase().includes(ultimoCliente.toUpperCase())) nombre += ` (${ultimoCliente})`;
+            nombres[proyecto] = nombre.slice(0, 255);
+        }
         const valorCantidad = f.celdas[col.cantidad];
         const cantidad = Number(valorCantidad);
         let motivo = null;
@@ -1745,7 +1798,7 @@ function extraerRecetas(buffer) {
         const r = (recetas[proyecto] = recetas[proyecto] || {});
         r[componente] = (r[componente] || 0) + Math.round(cantidad);
     }
-    return { recetas, omitidas, filasLeidas, columnas: col, encabezadosEncontrados: !!filaEnc };
+    return { recetas, nombres, omitidas, filasLeidas, columnas: col, encabezadosEncontrados: !!filaEnc };
 }
 
 // Error con mensaje para el usuario (sin tecnicismos)
@@ -1773,7 +1826,8 @@ app.post('/api/catalogo/importar', soloAdmin, express.raw({ type: () => true, li
     }
     const valores = [];
     for (const [proyecto, comps] of Object.entries(resultado.recetas)) {
-        for (const [componente, cantidad] of Object.entries(comps)) valores.push([proyecto, componente, cantidad]);
+        const nombre = resultado.nombres[proyecto] || null;
+        for (const [componente, cantidad] of Object.entries(comps)) valores.push([proyecto, componente, cantidad, nombre]);
     }
     if (!valores.length) {
         const c = resultado.columnas;
@@ -1794,7 +1848,7 @@ app.post('/api/catalogo/importar', soloAdmin, express.raw({ type: () => true, li
             if (errTx) { con.release(); console.log(" [KPA Recetas]", errTx.message); return res.status(500).json({ error: MSG_ERROR_GUARDAR }); }
             con.query("DELETE FROM recetas_proyectos", (errDel) => {
                 if (errDel) return fallar(errDel);
-                con.query("INSERT INTO recetas_proyectos (proyecto, componente, cantidad_por_unidad) VALUES ?", [valores], (errIns) => {
+                con.query("INSERT INTO recetas_proyectos (proyecto, componente, cantidad_por_unidad, nombre_producto) VALUES ?", [valores], (errIns) => {
                     if (errIns) return fallar(errIns);
                     con.query(
                         "INSERT INTO historial_importaciones (nombre_archivo, usuario_que_importo, cantidad_proyectos, cantidad_componentes) VALUES (?, ?, ?, ?)",
@@ -1804,6 +1858,7 @@ app.post('/api/catalogo/importar', soloAdmin, express.raw({ type: () => true, li
                             con.commit((errCom) => {
                                 if (errCom) return fallar(errCom);
                                 con.release();
+                                invalidarCatalogoSugerencias();
                                 console.log(` [KPA Recetas]: ${valores.length} componentes de ${totalProyectos} proyectos importados por ${req.adminNombre} (${nombreArchivo}).`);
                                 res.json({
                                     success: true,
