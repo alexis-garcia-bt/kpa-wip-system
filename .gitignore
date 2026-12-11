@@ -2,3 +2,6 @@
 .env
 .env.*
 !.env.example
+
+# Respaldos locales del script de IDs
+respaldos/
