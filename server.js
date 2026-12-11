@@ -2587,6 +2587,106 @@ app.get('/api/planeacion/calcular', soloAdmin, (req, res) => {
     });
 });
 
+// ======================================================================
+// BITÁCORA DE TURNO: notas del líder para el siguiente turno
+// Visible para ADMIN, LIDER y MONTACARGUISTA (PRODUCCION no). Exige el token de sesión
+// y vuelve a leer el rol vigente en la BD, igual que soloAdmin.
+// ======================================================================
+const ROLES_BITACORA = ['ADMIN', 'LIDER', 'MONTACARGUISTA'];
+const TURNOS_BITACORA = ['1°', '2°', '3°'];
+
+db.query(`
+    CREATE TABLE IF NOT EXISTS bitacora_turno (
+        id          INT AUTO_INCREMENT PRIMARY KEY,
+        fecha_hora  DATETIME     NOT NULL,
+        turno       VARCHAR(10)  NOT NULL,
+        operador    VARCHAR(120) NOT NULL,
+        rol         VARCHAR(30)  NULL,
+        nota        TEXT         NOT NULL,
+        estado      VARCHAR(10)  NOT NULL DEFAULT 'NO LEIDO',
+        leido_por   VARCHAR(120) NULL,
+        leido_en    DATETIME     NULL,
+        INDEX idx_bitacora_fecha (fecha_hora),
+        INDEX idx_bitacora_estado (estado)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+`, (err) => {
+    if (err) return console.log("Nota bitacora_turno:", err.message);
+    console.log(" [KPA BD]: Tabla 'bitacora_turno' verificada.");
+});
+
+const soloBitacora = (req, res, next) => {
+    const auth = req.get('Authorization') || '';
+    const datos = leerToken(auth.startsWith('Bearer ') ? auth.slice(7).trim() : '');
+    if (!datos) return res.status(401).json({ error: 'Sesión no válida. Vuelve a iniciar sesión.' });
+    if (!ROLES_BITACORA.includes(datos.rol)) return res.status(403).json({ error: 'Tu rol no tiene acceso a la bitácora.' });
+    if (!db || !estaConectado) return res.status(503).json({ error: 'Base de datos no conectada' });
+    buscarOperadorPorNombre(datos.nombre, (err, op) => {
+        if (err) return res.status(500).json({ error: 'Error al validar el rol' });
+        const rolActual = op ? String(op.rol || op.tipo || '').toUpperCase().trim() : '';
+        if (!ROLES_BITACORA.includes(rolActual)) return res.status(403).json({ error: 'Tu rol no tiene acceso a la bitácora.' });
+        req.sesionNombre = datos.nombre;
+        req.sesionRol = rolActual;
+        next();
+    });
+};
+
+const COLUMNAS_BITACORA = `id, turno, operador, rol, nota, estado, leido_por,
+    DATE_FORMAT(fecha_hora, '%Y-%m-%dT%H:%i:%sZ') AS fecha_hora,
+    DATE_FORMAT(leido_en, '%Y-%m-%dT%H:%i:%sZ') AS leido_en`;
+
+app.get('/api/bitacora', soloBitacora, (req, res) => {
+    const limite = Math.min(Math.max(parseInt(req.query.limite, 10) || 100, 1), 500);
+    db.query(`SELECT ${COLUMNAS_BITACORA} FROM bitacora_turno ORDER BY fecha_hora DESC, id DESC LIMIT ?`, [limite], (err, filas) => {
+        if (err) return res.status(500).json({ error: 'No se pudo consultar la bitácora.' });
+        res.json(filas || []);
+    });
+});
+
+app.post('/api/bitacora', soloBitacora, (req, res) => {
+    const nota = String((req.body && req.body.nota) || '').replace(/\r\n/g, '\n').trim();
+    const turno = String((req.body && req.body.turno) || '').trim();
+    if (!nota) return res.status(400).json({ error: 'Escribe la nota antes de publicar.' });
+    if (nota.length > 2000) return res.status(400).json({ error: 'La nota no puede pasar de 2000 caracteres.' });
+    if (!TURNOS_BITACORA.includes(turno)) return res.status(400).json({ error: 'Turno no válido.' });
+    db.query(
+        "INSERT INTO bitacora_turno (fecha_hora, turno, operador, rol, nota, estado) VALUES (UTC_TIMESTAMP(), ?, ?, ?, ?, 'NO LEIDO')",
+        [turno, req.sesionNombre, req.sesionRol, nota],
+        (err, r) => {
+            if (err) return res.status(500).json({ error: 'No se pudo publicar la nota.' });
+            db.query(`SELECT ${COLUMNAS_BITACORA} FROM bitacora_turno WHERE id = ?`, [r.insertId], (err2, filas) => {
+                if (err2 || !filas || !filas[0]) return res.json({ ok: true, id: r.insertId });
+                res.json(filas[0]);
+            });
+        }
+    );
+});
+
+// Marcar como leída: cualquiera con acceso, menos el autor (la nota es para el siguiente turno)
+app.put('/api/bitacora/:id/leido', soloBitacora, (req, res) => {
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Nota no válida.' });
+    db.query("SELECT operador, estado FROM bitacora_turno WHERE id = ?", [id], (err, filas) => {
+        if (err) return res.status(500).json({ error: 'No se pudo consultar la nota.' });
+        const fila = filas && filas[0];
+        if (!fila) return res.status(404).json({ error: 'La nota ya no existe.' });
+        if (normalizarNombre(fila.operador) === normalizarNombre(req.sesionNombre)) {
+            return res.status(400).json({ error: 'La nota la debe marcar como leída alguien del siguiente turno.' });
+        }
+        if (fila.estado === 'LEIDO') return res.status(409).json({ error: 'La nota ya estaba marcada como leída.' });
+        db.query(
+            "UPDATE bitacora_turno SET estado = 'LEIDO', leido_por = ?, leido_en = UTC_TIMESTAMP() WHERE id = ? AND estado <> 'LEIDO'",
+            [req.sesionNombre, id],
+            (errU) => {
+                if (errU) return res.status(500).json({ error: 'No se pudo marcar la nota.' });
+                db.query(`SELECT ${COLUMNAS_BITACORA} FROM bitacora_turno WHERE id = ?`, [id], (err2, filas2) => {
+                    if (err2 || !filas2 || !filas2[0]) return res.json({ ok: true });
+                    res.json(filas2[0]);
+                });
+            }
+        );
+    });
+});
+
 const PUERTO = process.env.PORT || 3000;
 app.listen(PUERTO, () => {
     console.log(` KPA BACKEND v11.0 CORRIENDO EN PUERTO: ${PUERTO}`);
