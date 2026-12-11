@@ -344,6 +344,9 @@ function normalizarCoordenada(rack, nivel, lado, pos) {
 // Una tarima en "AMBOS" (manga) ocupa los dos lados
 const ladosSeTraslapan = (a, b) => a === b || a === 'AMBOS' || b === 'AMBOS';
 
+// MANGA y MEDIA MANGA (y nombres viejos del stock que contengan MANGA) ocupan los dos lados del rack
+const esComponenteManga = (nombre) => /MANGA/.test(String(nombre || '').toUpperCase());
+
 // Tarimas que HOY tienen piezas en ese rack + nivel (y lado traslapado).
 // Regresa [{ r, n, l, p, proyecto, piezas }]. Las posiciones liberadas por SALIDA/REUBICACIÓN ya no aparecen.
 function tarimasEnLado(inventarioMap, coord) {
@@ -828,6 +831,22 @@ app.post('/api/movimientos', (req, res) => {
                 });
             }
             posDestinoFinal = String(posNum);
+
+            // MANGA / MEDIA MANGA ocupa los dos lados: se detecta por el nombre del componente que entra
+            // o que se mueve, sin preguntarle al operador. Los demás lados se guardan sin etiquetas de llenado
+            // (la ocupación se calcula de las posiciones con piezas, no de lo que capture el operador).
+            const nombresMovidos = componentesTarima
+                ? componentesTarima.map(c => c.componente)
+                : componentesSalida
+                    ? componentesSalida.map(c => c.componente || c.proyecto)
+                    : [data.proyecto];
+            const ladoOrigenTarima = claveTarimaSalida ? claveTarimaSalida.split('__')[2] : '';
+            const mueveTarimaCompleta = tipoMov === 'REUBICACION' && Array.isArray(data.componentes_salida) && data.componentes === undefined;
+            if (nombresMovidos.some(esComponenteManga) || (mueveTarimaCompleta && ladoOrigenTarima === 'AMBOS')) {
+                ladoDestinoFinal = 'AMBOS';
+            } else {
+                ladoDestinoFinal = normalizarCoordenada('', '', ladoDestinoFinal, '').l || 'IZQUIERDO';
+            }
         }
 
         let ubicacionDestinoVal = '';
@@ -1833,7 +1852,7 @@ app.post('/api/forecast/importar', soloAdmin, express.raw({ type: () => true, li
 
     let lectura;
     try {
-        lectura = leerForecastExcel(req.body, { cliente, fecha_entrega: fecha });
+        lectura = leerForecastExcel(req.body, { cliente, fecha_entrega: fecha, planta });
     } catch (e) {
         if (!(e instanceof ErrorForecastExcel)) console.log(" [KPA Forecast] Error al leer Excel:", e.message);
         return res.status(400).json({ error: e instanceof ErrorForecastExcel ? e.message : 'No se pudo leer el archivo. Revisa que sea un Excel .xlsx.' });
@@ -1845,14 +1864,15 @@ app.post('/api/forecast/importar', soloAdmin, express.raw({ type: () => true, li
         proyecto: lectura.nombreCol(a.colProyecto),
         cantidad: a.colCantidad ? lectura.nombreCol(a.colCantidad) : null,
         fecha: a.colFecha ? lectura.nombreCol(a.colFecha) : (a.colsPorFecha ? `${a.colsPorFecha.length} columnas con fecha en el encabezado` : null),
-        cliente: a.colCliente ? lectura.nombreCol(a.colCliente) : null
+        cliente: a.colCliente ? lectura.nombreCol(a.colCliente) : null,
+        planta: lectura.planta
     };
     const omitidas = lectura.omitidas.slice();
 
     // Validación final con las mismas reglas que la captura manual
     const validos = [];
     for (const r of lectura.registros) {
-        const { datos, error } = limpiarForecast({ ...r, planta, estado: 'ACTIVO' }, false);
+        const { datos, error } = limpiarForecast({ ...r, estado: 'ACTIVO' }, false);
         if (error) { omitidas.push({ fila: r.fila, mensaje: `Fila ${r.fila} (${r.proyecto}): ${error}` }); continue; }
         validos.push(datos);
     }
@@ -1881,31 +1901,61 @@ app.post('/api/forecast/importar', soloAdmin, express.raw({ type: () => true, li
     });
 });
 
+// "Se importaron 12 proyectos, asignados a 3 plantas diferentes". Cuenta proyectos distintos (no renglones);
+// N/A no cuenta como planta y se menciona aparte. plantas: [{ planta, proyectos }] para el detalle.
+function resumenImportacion(nuevos) {
+    const porPlanta = new Map();
+    nuevos.forEach(v => {
+        const p = v.planta || 'N/A';
+        if (!porPlanta.has(p)) porPlanta.set(p, new Set());
+        porPlanta.get(p).add(v.proyecto);
+    });
+    const plantas = [...porPlanta.entries()]
+        .map(([planta, set]) => ({ planta, proyectos: set.size }))
+        .sort((x, y) => (x.planta === 'N/A') - (y.planta === 'N/A') || x.planta.localeCompare(y.planta, 'es', { numeric: true }));
+    const total = new Set(nuevos.map(v => v.proyecto)).size;
+    const conPlanta = plantas.filter(p => p.planta !== 'N/A');
+    const sinPlanta = porPlanta.has('N/A') ? porPlanta.get('N/A').size : 0;
+    const proy = (n) => `${n} ${n === 1 ? 'proyecto' : 'proyectos'}`;
+    if (!total) return { resumen: 'No se importaron proyectos nuevos.', plantas };
+    let resumen = `${total === 1 ? 'Se importó' : 'Se importaron'} ${proy(total)}`;
+    if (!conPlanta.length) resumen += `. No se detectó planta en el archivo, ${total === 1 ? 'quedó' : 'quedaron'} como N/A.`;
+    else {
+        resumen += `, ${total === 1 ? 'asignado' : 'asignados'} a ${conPlanta.length} ${conPlanta.length === 1 ? 'planta' : 'plantas diferentes'}`;
+        resumen += sinPlanta ? `. ${proy(sinPlanta)} sin planta ${sinPlanta === 1 ? 'quedó' : 'quedaron'} como N/A.` : '.';
+    }
+    return { resumen, plantas };
+}
+
 // Inserta los renglones importados. Los que ya están registrados igual (mismo cliente, proyecto, fecha y cantidad, ACTIVO)
 // se omiten para que subir dos veces el mismo archivo no duplique el requerimiento.
 function guardarForecastImportado(req, res, validos, omitidas, columnas, filasLeidas) {
     const claves = validos.map(v => [v.cliente, v.proyecto, v.fecha_entrega]);
     db.query(
-        "SELECT cliente, proyecto, DATE_FORMAT(fecha_entrega, '%Y-%m-%d') AS fecha_entrega, cantidad FROM forecast_clientes WHERE estado = 'ACTIVO' AND (cliente, proyecto, fecha_entrega) IN (?)",
+        "SELECT cliente, proyecto, DATE_FORMAT(fecha_entrega, '%Y-%m-%d') AS fecha_entrega, cantidad, planta FROM forecast_clientes WHERE estado = 'ACTIVO' AND (cliente, proyecto, fecha_entrega) IN (?)",
         [claves],
         (errDup, existentes) => {
             if (errDup) { console.log(" [KPA Forecast]", errDup.message); return res.status(500).json({ error: 'No se pudo guardar el forecast. No se importó nada; intenta de nuevo en unos minutos.' }); }
-            const ya = new Set((existentes || []).map(e => `${e.cliente}|${e.proyecto}|${e.fecha_entrega}|${e.cantidad}`));
+            // La planta es parte de la llave: el mismo proyecto puede pedirse igual para dos plantas
+            const ya = new Set((existentes || []).map(e => `${e.cliente}|${e.proyecto}|${e.fecha_entrega}|${e.cantidad}|${e.planta}`));
             const nuevos = [];
             let duplicados = 0;
             for (const v of validos) {
-                const k = `${v.cliente}|${v.proyecto}|${v.fecha_entrega}|${v.cantidad}`;
+                const k = `${v.cliente}|${v.proyecto}|${v.fecha_entrega}|${v.cantidad}|${v.planta}`;
                 if (ya.has(k)) { duplicados++; continue; }
                 ya.add(k); // también evita repetir el mismo renglón dentro del archivo
                 nuevos.push(v);
             }
             const responder = () => {
                 const noEncontrados = [...new Set(nuevos.filter(v => v.nota).map(v => v.proyecto))];
+                const { resumen, plantas } = resumenImportacion(nuevos);
                 console.log(` [KPA Forecast]: ${nuevos.length} renglones importados por ${req.adminNombre} (${duplicados} ya existían, ${omitidas.length} omitidos).`);
                 res.json({
                     success: true,
                     importados: nuevos.length,
                     proyectos: new Set(nuevos.map(v => v.proyecto)).size,
+                    resumen,
+                    plantas,
                     duplicados,
                     no_encontrados: noEncontrados,
                     filas_leidas: filasLeidas,

@@ -8,6 +8,10 @@
  *   4. Fecha: si hay una columna tipo FECHA / ENTREGA / DELIVERY se lee por fila. Si los encabezados de las columnas numéricas son
  *      fechas (formato "una columna por semana"), cada celda con cantidad se vuelve un registro con esa fecha.
  *   5. Cliente: si hay columna CLIENTE / CUSTOMER se usa por fila; si no, el que capturó el administrador.
+ *   6. Planta: se buscan palabras clave (PLANTA 1, P1, PLANT 3, SIDISA) en este orden: columna PLANTA / DESTINO de la fila,
+ *      cualquier celda de la misma fila, la última fila sin proyecto que la mencione arriba (título o separador de sección)
+ *      y el nombre de la hoja. Si no aparece, la que capturó el administrador o N/A.
+ *      Si el archivo trae una hoja por planta (cada hoja con su planta en el nombre o el título), se importan todas.
  * No guarda nada: regresa los registros encontrados y las filas que no se pudieron leer, con número de fila y columna.
  */
 const { leerLibroXlsx } = require('./lectorXlsx');
@@ -21,6 +25,7 @@ const RE_ENC_FECHA = /FECHA|ENTREGA|DELIVERY|DATE|ETA|EMBARQUE|SHIP|REQUERIDA|NE
 const RE_ENC_FECHA_ENTREGA = /ENTREGA|DELIVERY|ETA|EMBARQUE|SHIP|REQUERIDA|NEED|DUE/;
 const RE_ENC_FECHA_OTRA = /EMISI|ELABORA|CREAC|CAPTURA|IMPRES|PEDIDO|ORDEN|\bPO\b|ACTUALIZ/;
 const RE_ENC_CLIENTE = /^(CLIENTE|CUSTOMER|CLIENT)\b/;
+const RE_ENC_PLANTA = /^(PLANTA|PLANT|DESTINO|SHIP\s*TO|SITE|SITIO)\b/;
 
 const texto = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
 const enc = (v) => texto(v).toUpperCase();
@@ -30,6 +35,19 @@ const extraerCodigoExp = (v) => {
     if (typeof v !== 'string') return null;
     const m = v.match(RE_EXP);
     return m ? `EXP${m[1]}` : null;
+};
+
+// Planta mencionada en un texto: "PLANTA 1", "Planta #3", "PLANT 2", "P1", "P-3" -> "P1"/"P3" (mismo formato
+// que la captura manual: P1, P2, P3, P5) y "SIDISA" -> "SIDISA". Regresa null si no menciona ninguna.
+const detectarPlanta = (v) => {
+    if (typeof v !== 'string') return null;
+    const t = v.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (/\bSIDISA\b/.test(t)) return 'SIDISA';
+    let m = t.match(/\bPLANTA?\s*(?:NO\.?|NUM(?:ERO)?\.?|#|-)?\s*(\d{1,2})\b/);
+    if (m) return `P${Number(m[1])}`;
+    m = t.match(/(?:^|[^A-Z0-9])P-?(\d)(?![\d.,])/);
+    if (m) return `P${m[1]}`;
+    return null;
 };
 
 // Número de una celda: números de Excel o texto como "1,200" / "1 200 pzas"
@@ -99,6 +117,7 @@ function analizarHoja(filas) {
 
     const encDe = (l) => enc(encabezados[l]);
     const colCliente = columnas.find(l => RE_ENC_CLIENTE.test(encDe(l))) || null;
+    const colPlanta = columnas.find(l => RE_ENC_PLANTA.test(encDe(l))) || null;
 
     // Columna de fecha por fila: encabezado tipo FECHA y la mayoría de sus valores son fechas
     const fechasEn = (l) => filasDatos.filter(f => aFecha(f.celdas[l])).length;
@@ -114,14 +133,14 @@ function analizarHoja(filas) {
     const colsPorFecha = columnas.filter(l => l !== colFecha && aFecha(encabezados[l]) && numericosEn(l) > 0);
     if (colsPorFecha.length >= 2) {
         return {
-            formato: 'columnas_por_fecha', colProyecto, colCliente, colFecha: null, colCantidad: null,
+            formato: 'columnas_por_fecha', colProyecto, colCliente, colPlanta, colFecha: null, colCantidad: null, filas,
             colsPorFecha: colsPorFecha.map(l => ({ letra: l, fecha: aFecha(encabezados[l]) })),
             filaEncabezados: filaEnc ? filaEnc.numero : null, encabezados, filasDatos, puntaje: filasDatos.length
         };
     }
 
     // 3. Columna de cantidad
-    const candidatas = columnas.filter(l => l !== colFecha && l !== colCliente && numericosEn(l) > 0);
+    const candidatas = columnas.filter(l => l !== colFecha && l !== colCliente && l !== colPlanta && numericosEn(l) > 0);
     const puntaje = (l) => {
         const e = encDe(l);
         let p = numericosEn(l) / filasDatos.length; // 0 a 1
@@ -137,15 +156,15 @@ function analizarHoja(filas) {
     if (colCantidad && puntaje(colCantidad) <= 0) colCantidad = null;
 
     return {
-        formato: 'simple', colProyecto, colCliente, colFecha, colCantidad,
+        formato: 'simple', colProyecto, colCliente, colPlanta, colFecha, colCantidad, filas,
         filaEncabezados: filaEnc ? filaEnc.numero : null, encabezados, filasDatos, puntaje: filasDatos.length
     };
 }
 
 /**
  * @param {Buffer} buffer  archivo .xlsx
- * @param {{ cliente?: string, fecha_entrega?: string }} defaults  valores capturados en pantalla
- * @returns {{ hoja, analisis, registros: [{fila, cliente, proyecto, cantidad, fecha_entrega}], omitidas: [{fila, mensaje}], filasLeidas }}
+ * @param {{ cliente?: string, fecha_entrega?: string, planta?: string }} defaults  valores capturados en pantalla
+ * @returns {{ hoja, analisis, registros: [{fila, cliente, proyecto, cantidad, fecha_entrega, planta}], omitidas: [{fila, mensaje}], filasLeidas, planta }}
  */
 function leerForecastExcel(buffer, defaults = {}) {
     let libro;
@@ -154,35 +173,104 @@ function leerForecastExcel(buffer, defaults = {}) {
     } catch (e) {
         throw new ErrorForecastExcel('No se pudo leer el archivo. Ábrelo en Excel, guárdalo como libro de Excel (.xlsx) e inténtalo de nuevo.');
     }
-    // Se usa la hoja con más códigos EXP (los clientes a veces mandan portada o resumen en la primera)
-    let mejor = null;
+    const analizadas = [];
     for (const h of libro) {
         const a = analizarHoja(h.filas);
-        if (a && (!mejor || a.puntaje > mejor.analisis.puntaje)) mejor = { hoja: h.nombre, analisis: a };
+        if (a) analizadas.push({ hoja: h.nombre, analisis: a, plantaHoja: plantaDeHoja(h.nombre, a) });
     }
-    if (!mejor) {
+    if (!analizadas.length) {
         throw new ErrorForecastExcel(`No se encontró ningún código de proyecto que empiece con EXP en el archivo (hojas revisadas: ${libro.map(h => h.nombre).join(', ') || 'ninguna'}). Revisa que sea el forecast del cliente o avísale al administrador.`);
     }
+    // Se usa la hoja con más códigos EXP (los clientes a veces mandan portada o resumen en la primera).
+    // Excepción: si cada hoja con proyectos es de una planta distinta (P1, P3, SIDISA...), se leen todas.
+    const mejor = analizadas.slice().sort((x, y) => y.analisis.puntaje - x.analisis.puntaje)[0];
+    const plantasHojas = new Set(analizadas.map(h => h.plantaHoja));
+    const porPlanta = analizadas.length > 1 && analizadas.every(h => h.plantaHoja) && plantasHojas.size === analizadas.length;
+    const hojas = porPlanta ? analizadas : [mejor];
+
+    const registros = [];
+    const omitidas = [];
+    let filasLeidas = 0;
+    for (const h of hojas) {
+        const r = leerHoja(h, defaults, hojas.length > 1);
+        registros.push(...r.registros);
+        omitidas.push(...r.omitidas);
+        filasLeidas += h.analisis.filasDatos.length;
+    }
     const a = mejor.analisis;
-    const nombreCol = (l) => {
-        const v = a.encabezados[l];
-        const f = a.formato === 'columnas_por_fecha' ? aFecha(v) : null;
-        const e = f ? f.split('-').reverse().join('/') : texto(v);
-        return e ? `columna ${e} (${l})` : `columna ${l}`;
+    return {
+        hoja: hojas.map(h => h.hoja).join(', '), analisis: a, nombreCol: nombreColDe(a), registros, omitidas, filasLeidas,
+        planta: descripcionPlanta(hojas) || (registros.some(r => r.planta !== 'N/A' && r.planta !== texto(defaults.planta).toUpperCase()) ? 'texto de las filas' : null)
     };
+}
+
+// "columna CANTIDAD (D)" o "columna D"
+const nombreColDe = (a) => (l) => {
+    const v = a.encabezados[l];
+    const f = a.formato === 'columnas_por_fecha' ? aFecha(v) : null;
+    const e = f ? f.split('-').reverse().join('/') : texto(v);
+    return e ? `columna ${e} (${l})` : `columna ${l}`;
+};
+
+// Planta de toda la hoja: el nombre de la hoja o una fila de título arriba de los encabezados
+function plantaDeHoja(nombre, a) {
+    const p = detectarPlanta(nombre);
+    if (p) return p;
+    const limite = a.filaEncabezados || a.filasDatos[0].numero;
+    for (const f of a.filas) {
+        if (f.numero >= limite) break;
+        for (const v of Object.values(f.celdas)) { const pv = detectarPlanta(v); if (pv) return pv; }
+    }
+    return null;
+}
+
+// Planta de una fila de datos: columna PLANTA / DESTINO, luego cualquier otra celda de texto de la fila
+function plantaDeFila(a, f) {
+    if (a.colPlanta) {
+        const v = f.celdas[a.colPlanta];
+        const p = detectarPlanta(v);
+        if (p) return p;
+        if (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 20) return `P${v}`;
+        const t = texto(v).toUpperCase();
+        if (t && !/^(N\/?A|-+|NA)$/.test(t)) return t.slice(0, 50);
+    }
+    for (const [l, v] of Object.entries(f.celdas)) {
+        if (l === a.colCantidad || l === a.colFecha || l === a.colCliente) continue;
+        const p = detectarPlanta(v);
+        if (p) return p;
+    }
+    return null;
+}
+
+function leerHoja(h, defaults, variasHojas) {
+    const a = h.analisis;
+    const nombreCol = nombreColDe(a);
     if (a.formato === 'simple' && !a.colCantidad) {
-        throw new ErrorForecastExcel(`Se encontraron proyectos EXP en la ${nombreCol(a.colProyecto)} de la hoja ${mejor.hoja}, pero ninguna columna con cantidades numéricas a su lado. Revisa el archivo o avísale al administrador.`);
+        throw new ErrorForecastExcel(`Se encontraron proyectos EXP en la ${nombreCol(a.colProyecto)} de la hoja ${h.hoja}, pero ninguna columna con cantidades numéricas a su lado. Revisa el archivo o avísale al administrador.`);
     }
 
     const clienteDefault = texto(defaults.cliente).toUpperCase();
     const fechaDefault = String(defaults.fecha_entrega || '').slice(0, 10);
+    const plantaDefault = h.plantaHoja || texto(defaults.planta).toUpperCase().slice(0, 50) || 'N/A';
     const registros = [];
     const omitidas = [];
+    const prefijo = variasHojas ? `Hoja ${h.hoja}, fila` : 'Fila';
+
+    // Separadores de sección: una fila sin código EXP que menciona una planta aplica a las filas de abajo
+    const filasProyecto = new Set(a.filasDatos.map(f => f.numero));
+    const seccionDe = new Map();
+    let seccion = null;
+    for (const f of a.filas) {
+        if (filasProyecto.has(f.numero)) { seccionDe.set(f.numero, seccion); continue; }
+        if (a.filaEncabezados && f.numero <= a.filaEncabezados) continue;
+        for (const v of Object.values(f.celdas)) { const p = detectarPlanta(v); if (p) { seccion = p; break; } }
+    }
 
     for (const f of a.filasDatos) {
         const proyecto = extraerCodigoExp(f.celdas[a.colProyecto]);
         const cliente = (a.colCliente && texto(f.celdas[a.colCliente]).toUpperCase()) || clienteDefault;
-        const omitir = (motivo) => omitidas.push({ fila: f.numero, proyecto, mensaje: `Fila ${f.numero} (${proyecto}): ${motivo}` });
+        const planta = plantaDeFila(a, f) || seccionDe.get(f.numero) || plantaDefault;
+        const omitir = (motivo) => omitidas.push({ fila: f.numero, proyecto, mensaje: `${prefijo} ${f.numero} (${proyecto}): ${motivo}` });
         if (!cliente) { omitir(`falta el cliente${a.colCliente ? ` en la ${nombreCol(a.colCliente)}` : ''}`); continue; }
 
         if (a.formato === 'columnas_por_fecha') {
@@ -193,7 +281,7 @@ function leerForecastExcel(buffer, defaults = {}) {
                 if (n === null && !/\d/.test(texto(v))) continue; // "-", "n/a": sin pedido esa semana
                 if (n === null) { omitir(`la ${nombreCol(c.letra)} dice "${texto(v).slice(0, 30)}" y debe ser un número`); continue; }
                 if (n <= 0) continue; // semanas sin pedido
-                registros.push({ fila: f.numero, cliente, proyecto, cantidad: Math.round(n), fecha_entrega: c.fecha });
+                registros.push({ fila: f.numero, cliente, proyecto, cantidad: Math.round(n), fecha_entrega: c.fecha, planta });
             }
             continue;
         }
@@ -211,10 +299,19 @@ function leerForecastExcel(buffer, defaults = {}) {
         }
         fecha = fecha || fechaDefault;
         if (!fecha) { omitir('no tiene fecha de entrega. Escribe una fecha antes de importar'); continue; }
-        registros.push({ fila: f.numero, cliente, proyecto, cantidad: Math.round(n), fecha_entrega: fecha });
+        registros.push({ fila: f.numero, cliente, proyecto, cantidad: Math.round(n), fecha_entrega: fecha, planta });
     }
 
-    return { hoja: mejor.hoja, analisis: a, nombreCol, registros, omitidas, filasLeidas: a.filasDatos.length };
+    return { registros, omitidas };
 }
 
-module.exports = { leerForecastExcel, ErrorForecastExcel, extraerCodigoExp, aFecha, aNumero };
+// De dónde salió la planta, para mostrarlo junto a las columnas detectadas
+function descripcionPlanta(hojas) {
+    if (hojas.length > 1) return `una hoja por planta (${hojas.map(h => `${h.hoja}: ${h.plantaHoja}`).join(', ')})`;
+    const h = hojas[0];
+    if (h.analisis.colPlanta) return nombreColDe(h.analisis)(h.analisis.colPlanta);
+    if (h.plantaHoja) return `${h.plantaHoja} en el título o nombre de la hoja`;
+    return null;
+}
+
+module.exports = { leerForecastExcel, ErrorForecastExcel, extraerCodigoExp, aFecha, aNumero, detectarPlanta };
