@@ -360,6 +360,94 @@ function tarimasEnLado(inventarioMap, coord) {
     return res;
 }
 
+// Máximo de tarimas apiladas en una misma columna (Rack + Nivel + Lado)
+const MAX_POSICION_APILADA = 5;
+
+// REACOMODO DEL APILADO: cuando una SALIDA deja vacía una posición de rack, las tarimas que estaban
+// arriba bajan una posición (la 3 pasa a 2, la 4 a 3...). El inventario se calcula a partir de
+// los movimientos, así que la "actualización" de posición se guarda como REUBICACIÓN automática
+// por cada componente que baja (queda en el historial y no se reescriben movimientos pasados).
+// claveTarima: "RACK r__NIVEL n__LADO__POS p" de donde salió el material. Nunca falla la SALIDA:
+// regresa en cb la lista de cambios aplicados ([{ de, a, proyectos }]) o [] si no hubo.
+function reacomodarApilado(claveTarima, idOperador, operador, cb) {
+    const partes = String(claveTarima || '').split('__');
+    if (partes.length !== 4) return cb([]);
+    const [rK, nK, lK, pK] = partes;
+    const origen = normalizarCoordenada(rK.replace(/^RACK\s*/, ''), nK.replace(/^NIVEL\s*/, ''), lK, pK.replace(/^POS\s*/, ''));
+    const posLibre = Number(origen.p);
+    if (!/^\d+$/.test(origen.r) || !Number.isInteger(posLibre) || posLibre < 1) return cb([]);
+
+    cargarComponentesPorMovimiento((compsPorMov) => db.query(
+        'SELECT * FROM movimientos ORDER BY fecha_hora ASC, 1 ASC', (err, filas) => {
+        if (err) {
+            console.error("Reacomodo de apilado: no se pudo leer el inventario:", err.message);
+            return cb([]);
+        }
+        const inventario = calcularInventario(filas || [], compsPorMov);
+
+        // Tarimas con piezas en la misma columna (mismo rack, nivel y lado), agrupadas por posición
+        const porPos = new Map();
+        const ocupadasTraslape = new Set();
+        for (const [clave, item] of Object.entries(inventario)) {
+            if (!(item.piezas > 0)) continue;
+            const raw = clave.split('__').slice(-4);
+            const c = normalizarCoordenada(raw[0].replace(/^RACK\s*/, ''), raw[1].replace(/^NIVEL\s*/, ''), raw[2], raw[3].replace(/^POS\s*/, ''));
+            if (c.r !== origen.r || c.n !== origen.n) continue;
+            if (c.l === origen.l) {
+                if (!porPos.has(c.p)) porPos.set(c.p, []);
+                porPos.get(c.p).push({ raw, item });
+            } else if (ladosSeTraslapan(c.l, origen.l)) {
+                ocupadasTraslape.add(c.p);
+            }
+        }
+
+        // Si la posición todavía tiene piezas (salida parcial), la tarima sigue ahí: no se mueve nada
+        if (porPos.has(String(posLibre))) return cb([]);
+
+        const arriba = [...porPos.keys()]
+            .filter(p => /^\d+$/.test(p) && Number(p) > posLibre)
+            .sort((a, b) => Number(a) - Number(b));
+        if (!arriba.length) return cb([]);
+
+        const filasReub = [];
+        const cambios = [];
+        for (const p of arriba) {
+            const nueva = Number(p) - 1;
+            // Cada tarima baja un lugar. Si abajo hay otra (p. ej. una manga del otro lado), se detiene ahí.
+            if (porPos.has(String(nueva)) || ocupadasTraslape.has(String(nueva))) break;
+            porPos.set(String(nueva), porPos.get(p));
+            porPos.delete(p);
+            const grupo = porPos.get(String(nueva));
+            grupo.forEach(({ raw, item }) => {
+                const [rackT, nivelT, ladoT] = raw;
+                const r = rackT.replace(/^RACK\s*/, '');
+                const n = nivelT.replace(/^NIVEL\s*/, '');
+                filasReub.push([
+                    null, idOperador, 'REUBICACION', item.proyecto, item.piezas, item.fecha_proceso || null,
+                    `Reacomodo automático de: RACK ${r}, Nivel: ${n}, Lado: ${ladoT}, Pos: ${p} [CLAVE ${raw.join('__')}]`,
+                    `RACK ${r}, Nivel: ${n}, Lado: ${ladoT}, Pos: ${nueva}`,
+                    r, n, ladoT, String(nueva),
+                    'REACOMODO AUTOMÁTICO (SISTEMA)'
+                ]);
+            });
+            cambios.push({ de: Number(p), a: nueva, proyectos: [...new Set(grupo.map(g => g.item.proyecto))] });
+        }
+        if (!filasReub.length) return cb([]);
+
+        db.query(
+            `INSERT INTO movimientos
+            (id_material, id_operador, tipo_movimiento, proyecto, piezas, fecha_proceso, ubicacion_origen, ubicacion_destino, rack, nivel, lado, posicion, nombre_operador)
+            VALUES ?`, [filasReub], (errIns) => {
+            if (errIns) {
+                console.error("Reacomodo de apilado: no se pudo guardar:", errIns.message);
+                return cb([]);
+            }
+            console.log(` [KPA Apilado]: salida de ${operador} liberó Rack ${origen.r}, Nivel ${origen.n}, Lado ${origen.l}, Pos ${posLibre}. Bajan: ${cambios.map(c => `${c.de}->${c.a}`).join(', ')}`);
+            cb(cambios);
+        });
+    }));
+}
+
 // Endpoints de la API
 app.get('/api/proyecto/:query', (req, res) => {
     const termino = req.params.query.toUpperCase();
@@ -726,17 +814,17 @@ app.post('/api/movimientos', (req, res) => {
         let ladoDestinoFinal = data.lado_destino || data.ladoDestino || data.lado || 'IZQUIERDO';
         let posDestinoFinal = data.apilado || data.posicion || data.pos || '1';
 
-        // ENTRADA o REUBICACIÓN a rack: la posición apilada (1-10) es obligatoria, sin valor por defecto,
+        // ENTRADA o REUBICACIÓN a rack: la posición apilada (1-5) es obligatoria,
         // y la posición de destino se valida (ocupada / lado con otras tarimas)
         const entradaARack = (tipoMov === 'ENTRADA' || tipoMov === 'REUBICACION') && !['PISO', 'LOTE 6', 'N/A', ''].includes(rackDestinoRaw);
         if (entradaARack) {
             const posTxt = String(data.apilado ?? data.posicion ?? data.pos ?? '').trim();
             const posNum = Number(posTxt);
-            if (!/^\d+$/.test(posTxt) || posNum < 1 || posNum > 10) {
+            if (!/^\d+$/.test(posTxt) || posNum < 1 || posNum > MAX_POSICION_APILADA) {
                 return res.status(400).json({
                     success: false,
                     error: 'POSICION_REQUERIDA',
-                    detalle: `La posición apilada (1-10) es obligatoria para una ${tipoMov === 'REUBICACION' ? 'REUBICACIÓN' : 'ENTRADA'} a rack.`
+                    detalle: `La posición apilada (1-${MAX_POSICION_APILADA}) es obligatoria para una ${tipoMov === 'REUBICACION' ? 'REUBICACIÓN' : 'ENTRADA'} a rack.`
                 });
             }
             posDestinoFinal = String(posNum);
@@ -975,6 +1063,17 @@ app.post('/api/movimientos', (req, res) => {
             });
         };
 
+        // Después de guardar una SALIDA de rack: si la posición quedó vacía, bajan las tarimas de arriba
+        const reacomodarSiSalida = (cb) => {
+            if (tipoMov !== 'SALIDA') return cb([]);
+            const claveTexto = ubicacionOrigenVal.match(MARCA_CLAVE)
+                ? ''
+                : generarClaveUbicacion('X', null, null, null, null, ubicacionOrigenVal).split('__').slice(1).join('__');
+            const clave = claveTarimaSalida || normalizarClaveTarima(claveTexto);
+            if (!clave) return cb([]);
+            reacomodarApilado(clave, idOperadorVal, nombreOperadorVal, cb);
+        };
+
         validarReceta(() => validarUbicacionEntrada(() => validarStockSalida(() => {
             if (componentesSalida) {
                 // Mismo renglón que una SALIDA normal, cambiando solo proyecto y piezas por componente
@@ -990,8 +1089,10 @@ app.post('/api/movimientos', (req, res) => {
                         console.error("Error al registrar salida de tarima:", err.message);
                         return res.status(500).json({ success: false, error: err.message });
                     }
-                    res.json({ success: true, id: resultado.insertId, renglones: filasSalida.length });
-                    avisar();
+                    reacomodarSiSalida((reacomodo) => {
+                        res.json({ success: true, id: resultado.insertId, renglones: filasSalida.length, reacomodo });
+                        avisar();
+                    });
                 });
             }
             if (!componentesTarima) {
@@ -1000,8 +1101,10 @@ app.post('/api/movimientos', (req, res) => {
                         console.error("Error al insertar en BD:", err.message);
                         return res.status(500).json({ success: false, error: err.message });
                     }
-                    res.json({ success: true, id: resultado.insertId });
-                    avisar();
+                    reacomodarSiSalida((reacomodo) => {
+                        res.json({ success: true, id: resultado.insertId, reacomodo });
+                        avisar();
+                    });
                 });
             }
 

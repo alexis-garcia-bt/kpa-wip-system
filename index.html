@@ -977,9 +977,6 @@ body { min-height: 100dvh; }
                      Registro de Movimiento WIP
                     <button type="button" onclick="cerrarSesion()" class="btn-danger">Cambiar Usuario</button>
                 </h2>
-                <button type="button" onclick="location.reload()" style="background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border-color); padding: 10px 18px; border-radius: 10px; cursor: pointer; display: flex; align-items: center; gap: 8px; margin-bottom: 20px; font-weight: 500;">
-                    ← Regresar / Cancelar
-                </button>
                 <div style="margin-bottom: 22px; font-size: 13px; color: var(--text-muted);">
                     Operando como: <strong id="lblInfoOperador" style="color: var(--kpa-green);"></strong>
                 </div>
@@ -994,7 +991,7 @@ body { min-height: 100dvh; }
                     
                     <!-- 1. PROYECTO -->
                     <div class="form-group">
-                        <label for="proyectoInput">Número de Proyecto / Material:</label>
+                        <label for="proyectoInput">Proyecto:</label>
                         <input type="text" id="proyectoInput" placeholder="EJ. 5030 O CHAROLA" oninput="buscarSugerencias(this.value); programarCargaReceta()" onkeydown="evitarEnterEnvio(event)" autocomplete="off" required>
                         <div id="sugerenciasLista" class="sugerencias-lista"></div>
                         <div id="avisoRecetaProyecto" style="display: none; margin-top: 8px; padding: 8px 12px; border-radius: 8px; font-size: 12px; font-weight: 700;"></div>
@@ -1002,9 +999,9 @@ body { min-height: 100dvh; }
 
                     <!-- 2. COMPONENTE (SALIDA / REUBICACIÓN: un solo componente) -->
                     <div class="form-group" id="grupoComponenteSimple">
-                        <label for="selectComponente">Componente que se está moviendo:</label>
+                        <label for="selectComponente">Componente:</label>
                         <select id="selectComponente" onchange="actualizarVistaPreviaComponente()" required style="margin-bottom: 8px;">
-                            <option value="">Seleccionar componente</option>
+                            <option value="">Componente</option>
                             <option value="__TARIMA_COMPLETA__" data-solo-salida="1" hidden disabled>TARIMA COMPLETA (TODOS SUS COMPONENTES)</option>
                             <option value="__VARIOS_COMPONENTES__" data-solo-salida="1" hidden disabled>VARIOS COMPONENTES DE UNA TARIMA</option>
                             <option value="REJILLA A">REJILLA A</option>
@@ -1027,13 +1024,13 @@ body { min-height: 100dvh; }
 
                     <!-- 3. PIEZAS -->
                     <div class="form-group" id="grupoPiezasSimple">
-                        <label for="inputPiezas">Cantidad de Piezas Movidas:</label>
+                        <label for="inputPiezas">Piezas:</label>
                         <input type="number" id="inputPiezas" inputmode="numeric" placeholder="EJ. 150" min="1" onkeydown="evitarEnterEnvio(event)" required>
                     </div>
 
                     <!-- 2-3. COMPONENTES DE LA TARIMA (solo ENTRADA: varios componentes por tarima) -->
                     <div class="form-group" id="bloqueComponentesTarima" style="display:none;">
-                        <label>Componentes en esta tarima:</label>
+                        <label>Componentes:</label>
                         <div id="listaComponentesTarima"></div>
                         <button type="button" onclick="agregarFilaComponente()" style="background: transparent; color: var(--kpa-cyan); border: 1px dashed var(--kpa-cyan); padding: 10px 14px; border-radius: 10px; font-weight: 800; font-size: 12px; cursor: pointer; width: 100%; text-transform: uppercase; letter-spacing: 0.5px;">+ Agregar componente</button>
                         <div id="totalComponentesTarima" style="margin-top: 8px; font-size: 12px; font-weight: bold; color: var(--warning);"></div>
@@ -1041,14 +1038,14 @@ body { min-height: 100dvh; }
 
                     <!-- 4. FECHA PROCESO -->
                     <div class="form-group">
-                        <label for="inputFechaProceso">Fecha de Proceso del Material (Cuándo se fabricó):</label>
+                        <label for="inputFechaProceso">Fecha de proceso:</label>
                         <input type="date" id="inputFechaProceso" onkeydown="evitarEnterEnvio(event)" required>
                     </div>
 
                     <!-- 5. ORIGEN -->
                     <!-- 5. ORIGEN -->
                     <div class="form-group" id="bloqueOrigen" style="display:none;">
-                        <label id="labelOrigenDestino">Ubicación / Procedencia de Origen:</label>
+                        <label id="labelOrigenDestino">Origen:</label>
                         
                         <!-- SELECTOR DE PROCEDENCIA (PARA ENTRADA Y REUBICACIÓN) -->
                         <div id="contenedorProcedenciaNormal" style="display: flex; gap: 15px; margin-bottom: 15px;">
@@ -1065,11 +1062,11 @@ body { min-height: 100dvh; }
                         <div id="detallesRackOrigen" style="display: none;">
                             <div style="display: flex; gap: 15px; margin-bottom: 15px;">
                                 <select id="rackOrigen">
-                                    <option value="">RACK ORIGEN (1-19)</option>
+                                    <option value="">Rack</option>
                                     <script> for(let i=1; i<=19; i++) document.write(`<option value="${i}">RACK ${i}</option>`); </script>
                                 </select>
                                 <select id="nivelOrigen">
-                                    <option value="">NIVEL ORIGEN</option>
+                                    <option value="">Nivel</option>
                                     <option value="1">Nivel 1 (Piso)</option>
                                     <option value="2">Nivel 2</option>
                                     <option value="3">Nivel 3</option>
@@ -1085,25 +1082,22 @@ body { min-height: 100dvh; }
 
                                 </select>
                                 <select id="apiladoOrigen">
-                                    <option value="">POSICIÓN APILADO (1-10)</option>
-                                    <script> for(let i=1; i<=10; i++) document.write(`<option value="${i}">POS ${i}</option>`); </script>
+                                    <option value="">Posición</option>
+                                    <script> for(let i=1; i<=5; i++) document.write(`<option value="${i}">POS ${i}</option>`); </script>
                                 </select>
                             </div>
                         </div>
 
                         <!-- SELECTOR INTELIGENTE DE SALIDA (SOLO PARA SALIDA) -->
                         <div id="contenedorTarimasSalida" style="display: none; margin-bottom: 15px;">
-                            <label style="color: var(--kpa-cyan); font-weight: 800; display: block; margin-bottom: 8px;">
-                                Selecciona de qué ubicación retirarás el material:
-                            </label>
                             <select id="selectTarimaSalida" onchange="seleccionarTarimaSalida(this.value)" style="border: 2px solid var(--kpa-blue); background: var(--bg-card); font-size: 13px; font-weight: bold; padding: 14px;">
-                                <option value="">Primero captura el proyecto</option>
+                                <option value="">Tarima</option>
                             </select>
                             <div id="avisoTarimaSalida" style="margin-top: 8px; font-size: 12px; font-weight: bold;"></div>
 
                             <!-- SALIDA de varios componentes: qué sale de cada componente de la tarima elegida -->
                             <div id="bloqueComponentesSalida" style="display: none; margin-top: 12px;">
-                                <label style="display: block; margin-bottom: 8px;">Componentes que salen de esta tarima:</label>
+                                <label style="display: block; margin-bottom: 8px;">Componentes que salen:</label>
                                 <div id="listaComponentesSalida"></div>
                                 <button type="button" onclick="agregarFilaComponenteSalida()" style="background: transparent; color: var(--kpa-cyan); border: 1px dashed var(--kpa-cyan); padding: 10px 14px; border-radius: 10px; font-weight: 800; font-size: 12px; cursor: pointer; width: 100%; text-transform: uppercase; letter-spacing: 0.5px;">+ Agregar componente</button>
                                 <div id="totalComponentesSalida" style="margin-top: 8px; font-size: 12px; font-weight: bold;"></div>
@@ -1135,9 +1129,9 @@ body { min-height: 100dvh; }
 
                             <!-- SELECTOR DESTINO SIEMPRE VISIBLE -->
                             <div class="form-group" style="margin-bottom: 15px;">
-                                <label for="rackDestino" style="display: block; font-weight: bold; margin-bottom: 8px;">Ubicación de Destino / Almacenamiento:</label>
+                                <label for="rackDestino" style="display: block; font-weight: bold; margin-bottom: 8px;">Destino:</label>
                                 <select id="rackDestino" onchange="verificarDestinoLote6()"  style="width: 100%; padding: 12px; font-size: 14px; border-radius: 10px;">
-                                    <option value="">Seleccionar destino</option>
+                                    <option value="">Destino</option>
                                     <option value="LOTE 6" style="color: #38bdf8; font-weight: bold;"> LOTE 6 (ALMACÉN EN PISO)</option>
                                     <option value="PISO" style="color: #f59e0b; font-weight: bold;"> PISO TEMPORAL (PASILLO / OVERFLOW)</option>
                                     <optgroup label="RACKS WIP (1 AL 19)">
@@ -1148,7 +1142,7 @@ body { min-height: 100dvh; }
 
                             <!-- REFERENCIA EN SUELO -->
                             <div id="bloqueNotaLote6" style="display: none; margin-bottom: 15px;">
-                                <label id="labelNotaLote6" for="inputNotaLote6" style="color: var(--kpa-cyan); font-weight: bold; margin-bottom: 6px; display: block;">Referencia en Suelo (Opcional):</label>
+                                <label id="labelNotaLote6" for="inputNotaLote6" style="color: var(--kpa-cyan); font-weight: bold; margin-bottom: 6px; display: block;">Referencia (opcional):</label>
                                 <input type="text" id="inputNotaLote6" placeholder="EJ. FRENTE AL RACK 4, JUNTO AL PORTÓN" oninput="this.value = this.value.toUpperCase()">
                             </div>
 
@@ -1156,7 +1150,7 @@ body { min-height: 100dvh; }
                             <div id="detallesRackDestino" style="display: none; margin-bottom: 15px;">
                                 <div style="display: flex; gap: 15px; margin-bottom: 15px;">
                                     <select id="nivelDestino">
-                                        <option value="">NIVEL DESTINO (1-4)</option>
+                                        <option value="">Nivel</option>
                                         <option value="1">Nivel 1 (Piso)</option>
                                         <option value="2">Nivel 2</option>
                                         <option value="3">Nivel 3</option>
@@ -1170,8 +1164,7 @@ body { min-height: 100dvh; }
                                         <option value="DERECHO">DERECHO</option>
                                     </select>
                                     <select id="apiladoDestino">
-                                        <option value="">POSICIÓN APILADO (1-10)</option>
-                                        <script> for(let i=1; i<=10; i++) document.write(`<option value="${i}">POS ${i}</option>`); </script>
+                                        <script> for(let i=1; i<=5; i++) document.write(`<option value="${i}"${i === 1 ? ' selected' : ''}>POS ${i}</option>`); </script>
                                     </select>
                                 </div>
                                 <div class="form-group" id="bloqueMangaCheck" style="margin-bottom: 15px;">
@@ -1181,10 +1174,10 @@ body { min-height: 100dvh; }
                                     </label>
                                 </div>
                                 <div class="form-group" id="bloqueEstadoLlenado">
-                                    <label for="selectCapacidadLado">Disponibilidad física de este Lado:</label>
+                                    <label for="selectCapacidadLado">Estado del lado:</label>
                                     <select id="selectCapacidadLado">
-                                        <option value="ESPACIO"> TIENE ESPACIO (Aún cabe otra tarima en este lado)</option>
-                                        <option value="LLENO"> LLENO AL TOPE (Ya no cabe nada más en este lado)</option>
+                                        <option value="ESPACIO">CON ESPACIO</option>
+                                        <option value="LLENO">LLENO</option>
                                     </select>
                                 </div>
                             </div> <!-- Cierra detallesRackDestino -->
@@ -1193,7 +1186,7 @@ body { min-height: 100dvh; }
 
                         <!-- CONTENEDOR SALIDA -->
                         <div id="destinoSalidaContainer" style="display: none;">
-                            <label for="destinoSalidaSelect">¿A dónde va el material?:</label>
+                            <label for="destinoSalidaSelect">Destino:</label>
                             <select id="destinoSalidaSelect">
                                 <option value="PRODUCCIÓN">PRODUCCIÓN</option>
                                 <option value="EMBARQUES / TRÁILER">EMBARQUES / TRÁILER / CAMIÓN</option>
@@ -3151,7 +3144,7 @@ async function cargarPersonalEnLinea() {
         destinoSalidaContainer.style.display = 'none';
         document.getElementById('contenedorTarimasSalida').style.display = 'none';
         document.getElementById('contenedorProcedenciaNormal').style.display = 'flex';
-        if (labelOrigen) labelOrigen.innerText = "Ubicación / Procedencia de Origen (De dónde entra):";
+        if (labelOrigen) labelOrigen.innerText = "Origen:";
         if (selectProcedencia) { selectProcedencia.value = "PRODUCCION"; selectProcedencia.disabled = false; }
         if (detallesRackOrigen) detallesRackOrigen.style.display = 'none';
 
@@ -3164,7 +3157,7 @@ async function cargarPersonalEnLinea() {
         document.getElementById('contenedorProcedenciaNormal').style.display = 'none';
         if (detallesRackOrigen) detallesRackOrigen.style.display = 'none';
         if (selectProcedencia && selectProcedencia.parentElement) selectProcedencia.parentElement.style.display = 'none';
-        if (labelOrigen) labelOrigen.innerText = "Ubicación en Inventario:";
+        if (labelOrigen) labelOrigen.innerText = "Tarima:";
         if (typeof actualizarTarimasDisponiblesSalida === 'function') actualizarTarimasDisponiblesSalida();
 
     } else if (tipo === 'REUBICACION') {
@@ -3176,7 +3169,7 @@ async function cargarPersonalEnLinea() {
         const contTarimas = document.getElementById('contenedorTarimasSalida');
         if (contTarimas) contTarimas.style.display = 'block';
         document.getElementById('contenedorProcedenciaNormal').style.display = 'none';
-        if (labelOrigen) labelOrigen.innerText = "Ubicación de Origen (De dónde se mueve):";
+        if (labelOrigen) labelOrigen.innerText = "Tarima:";
         if (selectProcedencia) { selectProcedencia.value = "OTRO RACK WIP"; selectProcedencia.disabled = true; }
         if (detallesRackOrigen) detallesRackOrigen.style.display = 'none';
         if (typeof actualizarTarimasDisponiblesSalida === 'function') actualizarTarimasDisponiblesSalida();
@@ -3341,11 +3334,11 @@ document.addEventListener('click', (e) => {
             const esPiso = selectDestinoVal === 'PISO';
             const esSinRacks = esLote6 || esPiso;
 
-            // ENTRADA o REUBICACIÓN a rack: la posición apilada (1-10) es obligatoria
+            // ENTRADA o REUBICACIÓN a rack: la posición apilada (1-5) es obligatoria
             const apiladoSel = document.getElementById('apiladoDestino');
             const entradaARack = (esEntrada || tipoMovimientoSeleccionado === 'REUBICACION') && selectDestinoVal && !esSinRacks;
             if (entradaARack && !(apiladoSel && apiladoSel.value)) {
-                alert(`Selecciona la POSICIÓN APILADO (1-10). Es obligatoria para registrar una ${esEntrada ? 'ENTRADA' : 'REUBICACIÓN'} en rack.`);
+                alert('Falta la posición apilada.');
                 if (apiladoSel) apiladoSel.focus();
                 return;
             }
@@ -3513,6 +3506,11 @@ document.addEventListener('click', (e) => {
 
                     mensaje.style.color = 'var(--kpa-green)';
                     mensaje.textContent = '¡Movimiento guardado con éxito!';
+                    // SALIDA que vació la posición: el servidor bajó las tarimas de arriba
+                    const datosGuardado = await response.clone().json().catch(() => ({}));
+                    if (Array.isArray(datosGuardado.reacomodo) && datosGuardado.reacomodo.length) {
+                        mensaje.textContent += ` Reacomodo: ${datosGuardado.reacomodo.map(c => `POS ${c.de} a POS ${c.a}`).join(', ')}.`;
+                    }
 
                     // Completa el log de la IA (sin esperar: si falla, el movimiento ya quedó guardado)
                     if (sugerenciaIAPendiente) {
@@ -3535,7 +3533,7 @@ document.addEventListener('click', (e) => {
 
                     document.getElementById('proyectoInput').value = '';
                     document.getElementById('inputPiezas').value = '';
-                    if (apiladoSel) apiladoSel.value = '';
+                    if (apiladoSel) apiladoSel.value = '1';
                     const selectRack = document.getElementById('rackDestino');
                     if (selectRack) {
                         selectRack.value = '';
@@ -4876,8 +4874,8 @@ document.addEventListener('click', (e) => {
                     bloqueNota.style.display = 'block';
                     if (labelNota) {
                         labelNota.textContent = val === 'PISO' 
-                            ? "Referencia en Piso Temporal (Opcional):" 
-                            : "Referencia en Lote 6 (Opcional):";
+                            ? "Referencia en piso (opcional):" 
+                            : "Referencia en Lote 6 (opcional):";
                     }
                     if (inputNota) {
                         inputNota.placeholder = val === 'PISO' 
@@ -5042,7 +5040,7 @@ document.addEventListener('click', (e) => {
             const base = document.createElement('select');
             base.innerHTML = opcionesComponenteOriginales;
             const especiales = Array.from(base.querySelectorAll('option[data-solo-salida]'));
-            const placeholder = '<option value="">Seleccionar componente</option>';
+            const placeholder = '<option value="">Componente</option>';
             const salida = tipoMovimientoSeleccionado === 'SALIDA' || tipoMovimientoSeleccionado === 'REUBICACION';
             const htmlEspeciales = conEspeciales
                 ? especiales.map(o => `<option value="${o.value}" data-solo-salida="1"${salida ? '' : ' hidden disabled'}>${o.textContent}</option>`).join('')
@@ -5248,13 +5246,13 @@ document.addEventListener('click', (e) => {
 
             if (proy && compFinal === '__VARIOS_COMPONENTES__') {
                 vista.style.display = 'block';
-                vista.innerHTML = `Elige la tarima de <span style="color: #fff; font-size: 13px;">${escaparHtmlEtiqueta(proy)}</span> y captura cuántas piezas salen de cada componente.`;
+                vista.innerHTML = `Varios componentes de <span style="color: #fff; font-size: 13px;">${escaparHtmlEtiqueta(proy)}</span>`;
             } else if (proy && compFinal === '__TARIMA_COMPLETA__') {
                 vista.style.display = 'block';
-                vista.innerHTML = `Se ${tipoMovimientoSeleccionado === 'REUBICACION' ? 'moverá' : 'retirará'} la <span style="color: #fff; font-size: 13px;">tarima completa de ${escaparHtmlEtiqueta(proy)}</span> con todos sus componentes.`;
+                vista.innerHTML = `Tarima completa de <span style="color: #fff; font-size: 13px;">${escaparHtmlEtiqueta(proy)}</span>`;
             } else if (proy && compFinal) {
                 vista.style.display = 'block';
-                vista.innerHTML = `Identificador oficial: <span style="color: #fff; font-size: 13px;">${proy}-${compFinal}</span>`;
+                vista.innerHTML = `<span style="color: #fff; font-size: 13px;">${proy}-${compFinal}</span>`;
             } else {
                 vista.style.display = 'none';
             }
@@ -5619,7 +5617,7 @@ document.addEventListener('click', (e) => {
             tarimasDisponiblesSalida = [];
             mostrarComponentesSalida(null);
             if (!proyBase) {
-                select.innerHTML = '<option value="">Primero captura el proyecto</option>';
+                select.innerHTML = '<option value="">Tarima</option>';
                 if (aviso) aviso.innerHTML = '';
                 return;
             }
@@ -5666,7 +5664,7 @@ document.addEventListener('click', (e) => {
                        a.componente_salida.localeCompare(b.componente_salida, 'es');
             });
 
-            select.innerHTML = '<option value="">Seleccionar ubicación</option>' +
+            select.innerHTML = '<option value="">Tarima</option>' +
                 tarimasDisponiblesSalida.map((t, i) => `<option value="${i}">${escaparHtmlEtiqueta(t.etiqueta_salida)}</option>`).join('');
 
             if (aviso) aviso.innerHTML = `<span style="color: var(--kpa-green);">${tarimasDisponiblesSalida.length} ubicación(es) con existencia de "${escaparHtmlEtiqueta(proyBuscado)}".</span>`;
