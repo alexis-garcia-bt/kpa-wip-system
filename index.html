@@ -1846,7 +1846,10 @@ html[data-tema="claro"] #splashKpa p { color: #cbd5e1; }
                 <!-- COLUMNA 3: PIN -->
                 <div class="form-group" style="margin-bottom: 0;">
                     <label for="inputNuevoPin">PIN de Acceso (Obligatorio):</label>
-                    <input type="text" id="inputNuevoPin" placeholder="EJ. 1234" required maxlength="15" oninput="this.value = this.value.toUpperCase()">
+                    <div style="display: flex; gap: 8px;">
+                        <input type="text" id="inputNuevoPin" placeholder="EJ. LUPI123" required minlength="4" maxlength="15" autocomplete="off" style="flex: 1;" oninput="this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, '')">
+                        <button type="button" id="btnGenerarClaveNuevo" class="btn-secundario" onclick="generarClaveEn('inputNuevoPin')" style="white-space: nowrap; display: none;">Generar Clave</button>
+                    </div>
                 </div>
 
             </div>
@@ -2063,6 +2066,7 @@ html[data-tema="claro"] #splashKpa p { color: #cbd5e1; }
                         <option value="INICIO DE SESION">Inicio de sesión</option>
                         <option value="SESION RECORDADA">Sesión recordada</option>
                         <option value="PIN INCORRECTO">PIN incorrecto</option>
+                        <option value="SIN PIN ASIGNADO">Sin PIN asignado</option>
                         <option value="RESET DE DATOS">Reset de datos</option>
                     </select>
                     <button type="button" class="btn-secundario" onclick="cargarAuditoria()">Actualizar</button>
@@ -2279,8 +2283,11 @@ html[data-tema="claro"] #splashKpa p { color: #cbd5e1; }
                     </select>
                 </div>
                 <div class="form-group">
-                    <label for="editarPersonalPin">PIN de Acceso:</label>
-                    <input type="text" id="editarPersonalPin" required maxlength="15" autocomplete="off" oninput="this.value = this.value.toUpperCase().replace(/\s/g, '')">
+                    <label for="editarPersonalPin">PIN de Acceso (4 a 15 letras o números):</label>
+                    <div style="display: flex; gap: 8px;">
+                        <input type="text" id="editarPersonalPin" required minlength="4" maxlength="15" autocomplete="off" style="flex: 1; font-family: monospace; font-size: 16px; letter-spacing: 1px;" oninput="this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, '')">
+                        <button type="button" id="btnGenerarClaveEditar" class="btn-secundario" onclick="generarClaveEn('editarPersonalPin')" style="white-space: nowrap;">Generar Clave</button>
+                    </div>
                 </div>
                 <small id="avisoNombreSuperAdmin" style="display: none; color: var(--text-muted); font-size: 11px; margin: -10px 0 14px; ">Del Admin 1 solo se puede cambiar el PIN.</small>
                 <div id="statusEditarPersonal" style="min-height: 18px; margin-bottom: 12px; font-size: 13px; font-weight: 700; text-align: center;"></div>
@@ -2471,6 +2478,8 @@ function aplicarVisibilidadSuperAdmin() {
     const superAdmin = esSuperAdminActivo();
     const btnAud = document.getElementById('btnTabAuditoria');
     if (btnAud) btnAud.style.display = superAdmin ? 'block' : 'none';
+    const btnClaveNuevo = document.getElementById('btnGenerarClaveNuevo');
+    if (btnClaveNuevo) btnClaveNuevo.style.display = superAdmin ? 'inline-block' : 'none';
     const seccionReset = document.getElementById('seccionResetSistema');
     if (seccionReset) seccionReset.style.display = superAdmin ? 'block' : 'none';
     // Los botones Editar de la tabla de Personal dependen de esto: se vuelve a dibujar
@@ -2648,6 +2657,35 @@ function abrirModalEditarPersonal(id) {
     document.getElementById('statusEditarPersonal').textContent = '';
     document.getElementById('modalEditarPersonal').style.display = 'flex';
     setTimeout(() => (esSuper ? document.getElementById('editarPersonalPin') : inputNombre).focus(), 50);
+}
+
+// Clave aleatoria segura: 8 caracteres de letras y números, sin los que se confunden (0/O, 1/I/L).
+// Usa el generador criptográfico del navegador. Al guardar, el servidor la valida y la guarda.
+function generarClaveAleatoria(largo = 8) {
+    const alfabeto = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    const limite = 256 - (256 % alfabeto.length); // evita sesgo
+    let clave = '';
+    while (clave.length < largo) {
+        const bytes = crypto.getRandomValues(new Uint8Array(largo * 2));
+        for (const b of bytes) {
+            if (b < limite && clave.length < largo) clave += alfabeto[b % alfabeto.length];
+        }
+    }
+    // Garantiza al menos una letra y un número
+    if (!/[A-Z]/.test(clave) || !/[0-9]/.test(clave)) return generarClaveAleatoria(largo);
+    return clave;
+}
+
+function generarClaveEn(idInput) {
+    if (!esSuperAdminActivo()) {
+        alert('Solo el Admin 1 puede generar claves.');
+        return;
+    }
+    const input = document.getElementById(idInput);
+    if (!input) return;
+    input.value = generarClaveAleatoria();
+    input.focus();
+    input.select();
 }
 
 function cerrarModalEditarPersonal(e) {
@@ -2998,8 +3036,8 @@ function renderizarAuditoria() {
     }
     tbody.innerHTML = filas.map((r, i) => {
         const f = fechaHoraMexico(r.fecha);
-        const clase = r.tipo === 'PIN INCORRECTO' ? 'error' : (r.tipo === 'SESION RECORDADA' ? 'recordada' : 'ok');
-        const evento = r.tipo === 'PIN INCORRECTO' ? 'PIN incorrecto' : (r.tipo === 'SESION RECORDADA' ? 'Sesión recordada' : 'Inicio de sesión');
+        const clase = (r.tipo === 'PIN INCORRECTO' || r.tipo === 'SIN PIN ASIGNADO' || r.tipo === 'RESET DE DATOS') ? 'error' : (r.tipo === 'SESION RECORDADA' ? 'recordada' : 'ok');
+        const evento = ({ 'PIN INCORRECTO': 'PIN incorrecto', 'SIN PIN ASIGNADO': 'Sin PIN asignado', 'SESION RECORDADA': 'Sesión recordada', 'RESET DE DATOS': 'Reset de datos' })[r.tipo] || 'Inicio de sesión';
         return `<tr>
             <td>${i + 1}</td>
             <td><span style="white-space: nowrap;">${escHtml(f.dia)}</span><span class="ua">${escHtml(f.hora)}</span></td>
@@ -5563,15 +5601,16 @@ document.addEventListener('click', (e) => {
             // Ordenada por ID y numerada del 1 al N (los saltos son de usuarios eliminados);
             // el ID real de la base de datos queda en el tooltip
             personalOrdenadoPorId().forEach((p, i) => {
-                                const apellido = p.nombre.trim().split(' ').pop();
-                // Si existe un PIN en la BD se muestra ese; si no, el apellido (respaldo del login).
                 // p.pin === undefined: el servidor no mandó los PIN (no es el Admin 1 o aún no carga).
-                const pinReal = p.pin === undefined ? null : ((p.pin && String(p.pin).trim() !== '') ? p.pin : apellido);
+                // PIN vacío: esa persona NO puede entrar hasta que el Admin 1 le asigne uno.
+                const pinReal = p.pin === undefined ? null : String(p.pin || '').trim();
 
-                // Admin 1: ve el PIN real en amarillo
-                const claveVisible = soyAlexis && pinReal !== null
-                    ? `<span style="color: var(--warning); font-family: monospace; font-weight: bold;">${escHtml(pinReal)}</span>`
-                    : `<span style="color: var(--text-muted); letter-spacing: 2px;">••••••••</span>`;
+                // Admin 1: ve el PIN real en amarillo (o el aviso de que no tiene)
+                const claveVisible = !soyAlexis || pinReal === null
+                    ? `<span style="color: var(--text-muted); letter-spacing: 2px;">••••••••</span>`
+                    : (pinReal
+                        ? `<span style="color: var(--warning); font-family: monospace; font-weight: bold; font-size: 14px;">${escHtml(pinReal)}</span>`
+                        : `<span style="color: var(--danger); font-weight: 800;" title="No puede iniciar sesión hasta que le asignes un PIN">SIN PIN</span>`);
 
                 // Solo protege tu cuenta de no ser eliminada
                 const esAdminPrincipal = p.nombre.toUpperCase().includes('ALEXIS GARCIA');

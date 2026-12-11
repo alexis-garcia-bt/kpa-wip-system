@@ -197,7 +197,30 @@ db.query("ALTER TABLE operadores ADD COLUMN pin VARCHAR(50)", (err) => {
     } else {
         console.log(" [KPA BD]: Columna 'pin' verificada y lista en Clever Cloud.");
     }
+    asegurarPinSuperAdmin();
 });
+
+// PIN fijo del Admin 1: se lee de la variable de entorno SUPER_ADMIN_PIN (en Render) y se escribe
+// en la BD en cada arranque, así nunca se pierde ni lo cambia nadie desde la pantalla.
+// No se escribe en el código porque el repositorio es público.
+const PIN_SUPER_ADMIN = String(process.env.SUPER_ADMIN_PIN || '').trim().toUpperCase();
+function asegurarPinSuperAdmin() {
+    if (!PIN_SUPER_ADMIN) {
+        return console.warn(' [KPA Seguridad]: SUPER_ADMIN_PIN no está configurada; el PIN del Admin 1 es el que tenga en la BD.');
+    }
+    db.query("SELECT id_operador, nombre, rol, pin FROM operadores", (err, filas) => {
+        if (err) return console.error(' [KPA Seguridad]: no se pudo revisar el PIN del Admin 1:', err.message);
+        const admin1 = (filas || []).filter(f => esSuperAdmin(f.nombre) && String(f.rol || '').toUpperCase().trim() === 'ADMIN');
+        if (!admin1.length) return console.warn(' [KPA Seguridad]: no se encontró al Admin 1 en operadores.');
+        admin1.forEach(f => {
+            if (String(f.pin || '').trim().toUpperCase() === PIN_SUPER_ADMIN) return;
+            db.query("UPDATE operadores SET pin = ? WHERE id_operador = ?", [PIN_SUPER_ADMIN, f.id_operador], (errU) => {
+                if (errU) console.error(' [KPA Seguridad]: no se pudo fijar el PIN del Admin 1:', errU.message);
+                else { invalidarCacheRoles(); console.log(' [KPA Seguridad]: PIN del Admin 1 restablecido desde SUPER_ADMIN_PIN.'); }
+            });
+        });
+    });
+}
 db.query("ALTER TABLE operadores ADD COLUMN last_seen DATETIME NULL", (err) => {
     if (err && err.code !== 'ER_DUP_FIELDNAME') console.log("Nota last_seen:", err.message);
     else console.log(" [KPA BD]: Columna 'last_seen' verificada.");
@@ -1398,6 +1421,9 @@ app.get('/api/personal/online', conSesion, (req, res) => {
     });
 });
 
+// Mismas reglas para el alta y la edición: 4 a 15 caracteres, solo letras y números
+const validarPin = (pin) => (!/^[A-Z0-9]{4,15}$/.test(pin)
+    ? 'El PIN debe tener de 4 a 15 caracteres, solo letras y números (sin espacios).' : null);
 const MSG_ERROR_PERSONAL = 'No se pudo registrar al operador. Revisa que el nombre no esté repetido e intenta de nuevo.';
 app.post('/api/personal', soloAdmin, (req, res) => {
     const { rol, nombre, turno, pin } = req.body || {};
@@ -1432,11 +1458,10 @@ app.post('/api/personal', soloAdmin, (req, res) => {
                       : turnoStr.includes('3') || turnoStr.includes('NOCT') ? 'NOCTURNO'
                       : 'MATUTINO';
 
-    // Si viene un pin, lo usamos. Si no viene, usamos el nombre como respaldo (NO el apellido).
-    const pinLimpio = (pin && String(pin).trim() !== '') ? String(pin).trim().toUpperCase() : nombreLimpio;
-    if (pinLimpio.length > 60 || (pin && /\s/.test(String(pin).trim()))) {
-        return res.status(400).json({ error: 'El PIN no puede llevar espacios' });
-    }
+    // PIN obligatorio (ya no se usa el nombre ni el apellido como respaldo)
+    const pinLimpio = String(pin == null ? '' : pin).trim().toUpperCase();
+    const errorPin = validarPin(pinLimpio);
+    if (errorPin) return res.status(400).json({ error: errorPin });
 
     // Aviso a Telegram (nunca incluye el PIN)
     const registradoPor = usuarioDeSesion(req);
@@ -1760,8 +1785,8 @@ app.get('/api/sugerencias-ia/racks-rechazados', conSesion, (req, res) => {
 // ======================================================================
 // INICIO DE SESIÓN (el PIN se valida solo aquí, nunca en el navegador)
 // ======================================================================
-// Reglas: PIN de la BD (o apellido si no tiene PIN). El Admin 1 puede tener además una clave de
-// respaldo, solo si se configura en la variable de entorno SUPER_ADMIN_CLAVE_RESPALDO.
+// Regla única: el PIN escrito debe ser EXACTAMENTE el guardado en la BD. Sin PIN en la BD no se entra
+// (ya no hay respaldo con apellido ni con nombre).
 // Freno a intentos repetidos: 5 PIN incorrectos seguidos (mismo nombre + misma IP) bloquean 10 minutos.
 const MAX_INTENTOS_PIN = 5;
 const BLOQUEO_PIN_MS = 10 * 60 * 1000;
@@ -1787,12 +1812,12 @@ app.post('/api/sesion', (req, res) => {
         }
         if (!op) return res.status(401).json({ error: 'Usuario o PIN incorrecto.' });
         const pinBD = String(op.pin || op.password || '').trim().toUpperCase();
-        const pinValido = pinBD || nombre.split(' ').pop();
-        // Clave de respaldo del Admin 1: ya no vive en el código (index.html es público y la mostraba).
-        // Si se necesita, se configura en Render con SUPER_ADMIN_CLAVE_RESPALDO.
-        const claveRespaldo = String(process.env.SUPER_ADMIN_CLAVE_RESPALDO || '').trim().toUpperCase();
-        const ok = pin === pinValido || (!!claveRespaldo && esSuperAdmin(nombre) && pin === claveRespaldo);
         const rol = String(op.rol || op.tipo || '').toUpperCase().trim();
+        if (!pinBD) {
+            registrarAcceso(req, { nombre, rol, tipo: 'SIN PIN ASIGNADO' });
+            return res.status(401).json({ error: 'Tu usuario no tiene PIN asignado. Pide al Admin 1 que te asigne uno.' });
+        }
+        const ok = pin === pinBD;
         if (!ok) {
             registrarAcceso(req, { nombre, rol, tipo: 'PIN INCORRECTO' });
             const previo = intentosPin.get(clave);
@@ -1987,9 +2012,7 @@ app.put('/api/personal/:id', soloSuperAdmin, (req, res) => {
     if (nombreNuevo && (nombreNuevo.length < 3 || nombreNuevo.length > 60 || !/^[A-ZÁÉÍÓÚÜÑ ]+$/.test(nombreNuevo))) {
         return res.status(400).json({ error: 'El nombre solo puede llevar letras y espacios (3 a 60 caracteres)' });
     }
-    if (pinNuevo !== null && (pinNuevo.length < 1 || pinNuevo.length > 15 || /\s/.test(pinNuevo))) {
-        return res.status(400).json({ error: 'El PIN debe tener de 1 a 15 caracteres sin espacios' });
-    }
+    if (pinNuevo !== null && validarPin(pinNuevo)) return res.status(400).json({ error: validarPin(pinNuevo) });
 
     buscarFilaPorId('operadores', 'id_operador', id, (fila) => {
         if (!fila) return res.status(404).json({ error: 'No se encontró al operador' });
@@ -2002,6 +2025,10 @@ app.put('/api/personal/:id', soloSuperAdmin, (req, res) => {
         const cambiaRol = rolNuevo && rolNuevo !== rolActual;
         if (cambiaRol && esSuperAdmin(nombreActual)) {
             return res.status(400).json({ error: 'El rol del Admin 1 no se puede cambiar' });
+        }
+
+        if (pinNuevo !== null && esSuperAdmin(nombreActual) && PIN_SUPER_ADMIN && pinNuevo !== PIN_SUPER_ADMIN) {
+            return res.status(400).json({ error: 'El PIN del Admin 1 está fijo (SUPER_ADMIN_PIN en Render). Para cambiarlo, cambia esa variable.' });
         }
 
         const cambiaNombre = nombreNuevo && nombreNuevo !== nombreActual;
