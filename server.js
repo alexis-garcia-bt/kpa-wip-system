@@ -1440,6 +1440,19 @@ app.delete('/api/personal/:id', (req, res) => {
 
     // Se lee el operador antes de borrarlo para poder avisar quién era
     buscarFilaPorId('operadores', 'id_operador', id, (fila) => {
+    const nombreFila = fila ? normalizarNombre(fila.nombre || fila.nombre_operador) : '';
+    const rolFila = fila ? String(fila.rol || fila.tipo || '').toUpperCase().trim() : '';
+    // Al Admin 1 (administrador principal) nadie lo borra
+    if (fila && esSuperAdmin(nombreFila)) {
+        return res.status(403).json({ error: 'El Admin 1 no se puede eliminar.' });
+    }
+    // A otro administrador solo lo borra el Admin 1 (token firmado + rol ADMIN vigente)
+    if (rolFila === 'ADMIN') {
+        return soloSuperAdmin(req, res, () => borrar());
+    }
+    borrar();
+
+    function borrar() {
     const avisar = () => avisarTelegram(() => textoPersonal('BAJA', {
         id,
         nombre: fila ? (fila.nombre || fila.nombre_operador) : null,
@@ -1465,7 +1478,9 @@ app.delete('/api/personal/:id', (req, res) => {
             console.error("Error al eliminar operador:", detalleError);
             return res.status(500).json({ error: detalleError });
         });
-    });});
+    });
+    }
+    });
 });
 
 
@@ -1738,9 +1753,9 @@ const soloAdmin = (req, res, next) => {
 };
 
 // ======================================================================
-// SUPER ADMIN + AUDITORÍA DE ACCESO (logs_acceso)
+// ADMIN 1 (ADMINISTRADOR PRINCIPAL) + AUDITORÍA DE ACCESO (logs_acceso)
 // ======================================================================
-// El Super Admin es el administrador principal (Alexis). No hay un rol SUPER_ADMIN en la BD:
+// El Admin 1 es el administrador principal (Alexis). En la BD su rol es ADMIN como los demás:
 // se identifica por nombre (mismo criterio que el frontend) y además debe tener rol ADMIN vigente.
 // Se puede cambiar con la variable de entorno SUPER_ADMIN_NOMBRE.
 const SUPER_ADMIN_NOMBRE = normalizarNombre(process.env.SUPER_ADMIN_NOMBRE || 'ALEXIS GARCIA');
@@ -1748,7 +1763,7 @@ const esSuperAdmin = (nombre) => !!SUPER_ADMIN_NOMBRE && normalizarNombre(nombre
 
 const soloSuperAdmin = (req, res, next) => {
     soloAdmin(req, res, () => {
-        if (!esSuperAdmin(req.adminNombre)) return res.status(403).json({ error: 'Acceso restringido al Super Admin.' });
+        if (!esSuperAdmin(req.adminNombre)) return res.status(403).json({ error: 'Acceso restringido al Admin 1 (administrador principal).' });
         next();
     });
 };
@@ -1833,7 +1848,7 @@ app.post('/api/sesion/reanudar', (req, res) => {
     );
 });
 
-// Tabla de auditoría. Solo el Super Admin.
+// Tabla de auditoría. Solo el Admin 1.
 app.get('/api/auditoria/accesos', soloSuperAdmin, (req, res) => {
     const limite = Math.min(Math.max(parseInt(req.query.limite, 10) || 200, 1), 1000);
     db.query(
@@ -1846,7 +1861,7 @@ app.get('/api/auditoria/accesos', soloSuperAdmin, (req, res) => {
     );
 });
 
-// Edición de nombre, rol y PIN desde Personal & Accesos. Solo el Super Admin.
+// Edición de nombre, rol y PIN desde Personal & Accesos. Solo el Admin 1.
 app.put('/api/personal/:id', soloSuperAdmin, (req, res) => {
     const id = parseInt(req.params.id, 10);
     if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID no válido' });
@@ -1875,15 +1890,15 @@ app.put('/api/personal/:id', soloSuperAdmin, (req, res) => {
         const rolActual = String(fila.rol || fila.tipo || '').toUpperCase().trim();
         const cambiaRol = rolNuevo && rolNuevo !== rolActual;
         if (cambiaRol && esSuperAdmin(nombreActual)) {
-            return res.status(400).json({ error: 'El rol del Super Admin no se puede cambiar' });
+            return res.status(400).json({ error: 'El rol del Admin 1 no se puede cambiar' });
         }
 
         const cambiaNombre = nombreNuevo && nombreNuevo !== nombreActual;
         if (cambiaNombre && esSuperAdmin(nombreActual)) {
-            return res.status(400).json({ error: 'El nombre del Super Admin no se puede cambiar desde aquí' });
+            return res.status(400).json({ error: 'El nombre del Admin 1 no se puede cambiar desde aquí' });
         }
         if (cambiaNombre && esSuperAdmin(nombreNuevo)) {
-            return res.status(400).json({ error: 'Ese nombre está reservado para el Super Admin' });
+            return res.status(400).json({ error: 'Ese nombre está reservado para el Admin 1' });
         }
 
         const guardar = () => {
@@ -1902,7 +1917,7 @@ app.put('/api/personal/:id', soloSuperAdmin, (req, res) => {
                     nombre: cambiaNombre ? `${nombreActual} (ahora ${nombreNuevo})` : nombreActual,
                     rol: cambiaRol ? `${rolActual} (ahora ${rolNuevo})` : rolActual,
                     pinCambiado: pinNuevo !== null
-                }, `${req.adminNombre} (SUPER ADMIN)`));
+                }, `${req.adminNombre} (ADMIN 1)`));
             });
         };
 
