@@ -377,7 +377,6 @@
             table { font-size: 13px !important; }
             th, td { padding: 12px 12px !important; }
 
-            #ambosLadosCheck { width: 24px !important; height: 24px !important; }
 
             /* Filas que sí deben apilarse en móvil */
             #detallesRackOrigen > div,
@@ -992,7 +991,7 @@ body { min-height: 100dvh; }
                     <!-- 1. PROYECTO -->
                     <div class="form-group">
                         <label for="proyectoInput">Proyecto:</label>
-                        <input type="text" id="proyectoInput" placeholder="EJ. 5030 O CHAROLA" oninput="buscarSugerencias(this.value); programarCargaReceta()" onkeydown="evitarEnterEnvio(event)" autocomplete="off" required>
+                        <input type="text" id="proyectoInput" oninput="buscarSugerencias(this.value); programarCargaReceta()" onkeydown="evitarEnterEnvio(event)" autocomplete="off" required>
                         <div id="sugerenciasLista" class="sugerencias-lista"></div>
                         <div id="avisoRecetaProyecto" style="display: none; margin-top: 8px; padding: 8px 12px; border-radius: 8px; font-size: 12px; font-weight: 700;"></div>
                     </div>
@@ -1016,16 +1015,16 @@ body { min-height: 100dvh; }
                             <option value="SEPARADOR">SEPARADOR / LAYER</option>
                             <option value="INSERTO">INSERTO</option>
                             <option value="KIT COMPLETO">KIT COMPLETO</option>
-                            <option value="OTRO">OTRO (ESCRIBIR A MANO)</option>
+                            <option value="OTRO">OTRO</option>
                         </select>
-                        <input type="text" id="inputComponenteOtro" placeholder="Nombre del componente" style="display: none; margin-bottom: 8px;" oninput="this.value = this.value.toUpperCase(); actualizarVistaPreviaComponente();">
+                        <input type="text" id="inputComponenteOtro" placeholder="Componente" style="display: none; margin-bottom: 8px;" oninput="this.value = this.value.toUpperCase(); actualizarVistaPreviaComponente();">
                         <div id="vistaPreviaMaterial" style="display: none; background: rgba(16, 185, 129, 0.12); border: 1px solid var(--kpa-green); padding: 8px 12px; border-radius: 8px; font-size: 12px; color: var(--kpa-green); font-weight: bold;"></div>
                     </div>
 
                     <!-- 3. PIEZAS -->
                     <div class="form-group" id="grupoPiezasSimple">
                         <label for="inputPiezas">Piezas:</label>
-                        <input type="number" id="inputPiezas" inputmode="numeric" placeholder="EJ. 150" min="1" onkeydown="evitarEnterEnvio(event)" required>
+                        <input type="number" id="inputPiezas" inputmode="numeric" min="1" onkeydown="evitarEnterEnvio(event)" required>
                     </div>
 
                     <!-- 2-3. COMPONENTES DE LA TARIMA (solo ENTRADA: varios componentes por tarima) -->
@@ -1050,11 +1049,11 @@ body { min-height: 100dvh; }
                         <!-- SELECTOR DE PROCEDENCIA (PARA ENTRADA Y REUBICACIÓN) -->
                         <div id="contenedorProcedenciaNormal" style="display: flex; gap: 15px; margin-bottom: 15px;">
                             <select id="origenProcedencia" onchange="verificarProcedenciaOrigen()">
-                                <option value="PRODUCCION">PRODUCCIÓN DIRECTA</option>
+                                <option value="PRODUCCION">PRODUCCIÓN</option>
                                 <option value="LOTE 6">LOTE 6</option>
-                                <option value="PISO">PISO TEMPORAL (DESDE EL SUELO)</option>
-                                <option value="TRAILER / EMBARQUES">EMBARQUES (CAMIÓN)</option>
-                                <option value="OTRO RACK WIP">OTRO RACK DE WIP (REUBICACIÓN)</option>
+                                <option value="PISO">PISO</option>
+                                <option value="TRAILER / EMBARQUES">EMBARQUES</option>
+                                <option value="OTRO RACK WIP">OTRO RACK WIP</option>
                             </select>
                         </div>
 
@@ -1067,10 +1066,10 @@ body { min-height: 100dvh; }
                                 </select>
                                 <select id="nivelOrigen">
                                     <option value="">Nivel</option>
-                                    <option value="1">Nivel 1 (Piso)</option>
+                                    <option value="1">Nivel 1</option>
                                     <option value="2">Nivel 2</option>
                                     <option value="3">Nivel 3</option>
-                                    <option value="4">Nivel 4 (Alto)</option>
+                                    <option value="4">Nivel 4</option>
                                 </select>
                             </div>
                             <div style="display: flex; gap: 15px; margin-bottom: 15px;">
@@ -1078,8 +1077,7 @@ body { min-height: 100dvh; }
                                     <option value="">LADO</option>
                                     <option value="IZQUIERDO">IZQUIERDO</option>
                                     <option value="DERECHO">DERECHO</option>
-                                    <option value="AMBOS">AMBOS LADOS (MANGA)</option>
-
+                                    <option value="AMBOS">IZQUIERDO Y DERECHO</option>
                                 </select>
                                 <select id="apiladoOrigen">
                                     <option value="">Posición</option>
@@ -1116,13 +1114,10 @@ body { min-height: 100dvh; }
                             <!-- BOTÓN Y TARJETA IA -->
                             <div style="margin-bottom: 18px;">
                                 <button type="button" onclick="sugerirUbicacionIA()" style="background: linear-gradient(135deg, #1d4ed8, #7c3aed); color: #fff; border: 1px solid #a855f7; padding: 14px 18px; border-radius: 12px; font-weight: 800; font-size: 14px; width: 100%; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px; box-shadow: 0 4px 15px rgba(124, 58, 237, 0.35); text-transform: uppercase; letter-spacing: 0.5px;">
-                                     Sugerir Mejor Ubicación con IA
+                                    Sugerir ubicación
                                 </button>
                                 <div id="cajaSugerenciaIA" style="display: none; margin-top: 12px; background: rgba(124, 58, 237, 0.12); border: 1px solid rgba(168, 85, 247, 0.4); padding: 14px 16px; border-radius: 12px; font-size: 13px; line-height: 1.6;">
-                                    <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
-                                        <span style="background: #7c3aed; color: #fff; font-size: 10px; padding: 2px 8px; border-radius: 10px; font-weight: bold;">KPA AI SLOTTING</span>
-                                        <strong id="aiTituloSugerencia" style="color: var(--kpa-cyan); font-size: 14px;"></strong>
-                                    </div>
+                                    <strong id="aiTituloSugerencia" style="display: block; color: var(--kpa-cyan); font-size: 14px; margin-bottom: 6px;"></strong>
                                     <div id="aiExplicacion" style="color: var(--text-main);"></div>
                                 </div>
                             </div>
@@ -1132,9 +1127,9 @@ body { min-height: 100dvh; }
                                 <label for="rackDestino" style="display: block; font-weight: bold; margin-bottom: 8px;">Destino:</label>
                                 <select id="rackDestino" onchange="verificarDestinoLote6()"  style="width: 100%; padding: 12px; font-size: 14px; border-radius: 10px;">
                                     <option value="">Destino</option>
-                                    <option value="LOTE 6" style="color: #38bdf8; font-weight: bold;"> LOTE 6 (ALMACÉN EN PISO)</option>
-                                    <option value="PISO" style="color: #f59e0b; font-weight: bold;"> PISO TEMPORAL (PASILLO / OVERFLOW)</option>
-                                    <optgroup label="RACKS WIP (1 AL 19)">
+                                    <option value="LOTE 6" style="color: #38bdf8; font-weight: bold;">LOTE 6</option>
+                                    <option value="PISO" style="color: #f59e0b; font-weight: bold;">PISO</option>
+                                    <optgroup label="RACKS">
                                         <script> for(let i=1; i<=19; i++) document.write(`<option value="${i}">RACK ${i}</option>`); </script>
                                     </optgroup>
                                 </select>
@@ -1142,8 +1137,8 @@ body { min-height: 100dvh; }
 
                             <!-- REFERENCIA EN SUELO -->
                             <div id="bloqueNotaLote6" style="display: none; margin-bottom: 15px;">
-                                <label id="labelNotaLote6" for="inputNotaLote6" style="color: var(--kpa-cyan); font-weight: bold; margin-bottom: 6px; display: block;">Referencia (opcional):</label>
-                                <input type="text" id="inputNotaLote6" placeholder="EJ. FRENTE AL RACK 4, JUNTO AL PORTÓN" oninput="this.value = this.value.toUpperCase()">
+                                <label id="labelNotaLote6" for="inputNotaLote6" style="color: var(--kpa-cyan); font-weight: bold; margin-bottom: 6px; display: block;">Referencia:</label>
+                                <input type="text" id="inputNotaLote6" oninput="this.value = this.value.toUpperCase()">
                             </div>
 
                             <!-- DETALLES RACKS -->
@@ -1151,10 +1146,10 @@ body { min-height: 100dvh; }
                                 <div style="display: flex; gap: 15px; margin-bottom: 15px;">
                                     <select id="nivelDestino">
                                         <option value="">Nivel</option>
-                                        <option value="1">Nivel 1 (Piso)</option>
+                                        <option value="1">Nivel 1</option>
                                         <option value="2">Nivel 2</option>
                                         <option value="3">Nivel 3</option>
-                                        <option value="4">Nivel 4 (Alto)</option>
+                                        <option value="4">Nivel 4</option>
                                     </select>
                                 </div>
                                 <div style="display: flex; gap: 15px; margin-bottom: 15px;">
@@ -1162,22 +1157,10 @@ body { min-height: 100dvh; }
                                         <option value="">LADO</option>
                                         <option value="IZQUIERDO">IZQUIERDO</option>
                                         <option value="DERECHO">DERECHO</option>
+                                        <option value="AMBOS" hidden disabled>IZQUIERDO Y DERECHO</option>
                                     </select>
                                     <select id="apiladoDestino">
                                         <script> for(let i=1; i<=5; i++) document.write(`<option value="${i}"${i === 1 ? ' selected' : ''}>POS ${i}</option>`); </script>
-                                    </select>
-                                </div>
-                                <div class="form-group" id="bloqueMangaCheck" style="margin-bottom: 15px;">
-                                    <label style="display: flex; align-items: center; gap: 12px; cursor: pointer; background: var(--bg-input); padding: 14px 18px; border-radius: 12px; border: 1px solid var(--border-color);">
-                                        <input type="checkbox" id="ambosLadosCheck" style="width: 20px; height: 20px; accent-color: var(--kpa-blue);">
-                                        <span>Ocupar ambos lados (Manga)</span>
-                                    </label>
-                                </div>
-                                <div class="form-group" id="bloqueEstadoLlenado">
-                                    <label for="selectCapacidadLado">Estado del lado:</label>
-                                    <select id="selectCapacidadLado">
-                                        <option value="ESPACIO">CON ESPACIO</option>
-                                        <option value="LLENO">LLENO</option>
                                     </select>
                                 </div>
                             </div> <!-- Cierra detallesRackDestino -->
@@ -1189,7 +1172,7 @@ body { min-height: 100dvh; }
                             <label for="destinoSalidaSelect">Destino:</label>
                             <select id="destinoSalidaSelect">
                                 <option value="PRODUCCIÓN">PRODUCCIÓN</option>
-                                <option value="EMBARQUES / TRÁILER">EMBARQUES / TRÁILER / CAMIÓN</option>
+                                <option value="EMBARQUES / TRÁILER">EMBARQUES</option>
                                 <option value="BASURA / SCRAP">BASURA</option>
                             </select>
                         </div>
@@ -1250,7 +1233,7 @@ body { min-height: 100dvh; }
                             </div>
                             <div class="leyenda-item">
                                 <span class="leyenda-icono" style="background: #ef4444;">✕</span>
-                                <span class="leyenda-texto"><strong>Lleno</strong><span>Al tope, no cabe más</span></span>
+                                <span class="leyenda-texto"><strong>Lleno</strong><span>Las 5 posiciones ocupadas</span></span>
                             </div>
                         </div>
                     </div>
@@ -1692,10 +1675,10 @@ body { min-height: 100dvh; }
                         </div>
                         <div class="form-group" style="margin-bottom: 0;">
                             <label for="importForecastPlanta">Planta / Destino:</label>
-                            <input type="text" id="importForecastPlanta" list="listaPlantasForecast" placeholder="Opcional" maxlength="50" oninput="this.value = this.value.toUpperCase()">
+                            <input type="text" id="importForecastPlanta" list="listaPlantasForecast" placeholder="Si el Excel no la trae" maxlength="50" oninput="this.value = this.value.toUpperCase()">
                         </div>
                     </div>
-                    <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">Si el Excel trae su propia fecha de entrega o el nombre del cliente se usan los del Excel. La fecha y el cliente de aquí se usan en los renglones que no los traen.</div>
+                    <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">Si el Excel trae fecha de entrega, cliente o planta (PLANTA 1, P3, SIDISA) se usan los del Excel. Los de aquí se usan en los renglones que no los traen.</div>
                     <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
                         <input type="file" id="archivoForecast" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="flex: 1; min-width: 220px;">
                         <button type="button" id="btnImportarForecast" onclick="importarForecastExcel()" style="padding: 12px 18px; border-radius: 10px; font-weight: 800; background: var(--kpa-blue); color: #fff; border: none; cursor: pointer;">Importar Forecast desde Excel</button>
@@ -2030,6 +2013,16 @@ async function cargarPersonalEnLinea() {
     }, 150);
 }
 
+       // Un lado está lleno cuando sus 5 posiciones de apilado tienen tarima (se cuenta del inventario,
+       // las etiquetas viejas "[LLENO AL TOPE]" / "[CON ESPACIO]" que capturaba el operador ya no cuentan)
+       function ladoSinPosicionLibre(items) {
+            const posiciones = new Set((items || []).map(it => {
+                const m = String(it.clave_ubicacion || '').match(/__POS\s*(\d+)$/i) || String(it.ubicacion_destino || '').match(/Pos:?\s*(\d+)/i);
+                return m ? m[1] : '1';
+            }));
+            return posiciones.size >= 5;
+       }
+
        function renderizarMapaRacks() {
             const grid = document.getElementById('gridRacksContainer');
             if (!grid) return;
@@ -2075,12 +2068,7 @@ async function cargarPersonalEnLinea() {
                         // Determina el color según el semáforo de 3 estados
                         let claseColor = 'slot-verde'; // Por defecto: LIBRE
                         if (itemsEnSlot.length > 0) {
-                            const estaLlenoAlTope = itemsEnSlot.some(it => {
-                                const txt = (it.ubicacion_destino || '').toUpperCase();
-                                return txt.includes('LLENO') || txt.includes('MANGA') || txt.includes('AMBOS');
-                            });
-
-                            if (estaLlenoAlTope || itemsEnSlot.length >= 2) {
+                            if (ladoSinPosicionLibre(itemsEnSlot)) {
                                 claseColor = 'slot-rojo'; // LLENO AL TOPE
                             } else {
                                 claseColor = 'slot-naranja'; // TIENE MATERIAL, CABE OTRA
@@ -3174,9 +3162,7 @@ async function cargarPersonalEnLinea() {
         if (detallesRackOrigen) detallesRackOrigen.style.display = 'none';
         if (typeof actualizarTarimasDisponiblesSalida === 'function') actualizarTarimasDisponiblesSalida();
     }
-
-    
-    
+    actualizarLadoManga();
 }
         async function buscarSugerencias(query) {
     const contenedor = document.getElementById('sugerenciasLista');
@@ -3320,13 +3306,10 @@ document.addEventListener('click', (e) => {
                 ? tarimaSalidaSel.componentes.map(c => ({ proyecto: c.proyecto, piezas: c.piezas, componente: c.nombre }))
                 : null;
             const fechaProceso = document.getElementById('inputFechaProceso').value;
-            const ambosLados = document.getElementById('ambosLadosCheck')?.checked;
-            const estadoLlenado = document.getElementById('selectCapacidadLado') ? document.getElementById('selectCapacidadLado').value : 'ESPACIO';
-            let etiquetaLlenado = (ambosLados || estadoLlenado === 'LLENO') ? ' [LLENO AL TOPE]' : ' [CON ESPACIO]';
-            
-            const ladoFinal = ambosLados 
-                ? 'AMBOS (IZQ Y DER - MANGA LARGA) [LLENO AL TOPE]' 
-                : `${document.getElementById('ladoDestino')?.value || 'IZQUIERDO'}${etiquetaLlenado}`;
+            // MANGA / MEDIA MANGA ocupa los dos lados: se detecta por el nombre del componente.
+            // La ocupación de cada lado se calcula del inventario, ya no se captura si está lleno.
+            const ambosLados = actualizarLadoManga();
+            const ladoFinal = ambosLados ? 'AMBOS' : (document.getElementById('ladoDestino')?.value || 'IZQUIERDO');
 
             // --- 2. DETECCIÓN DE DESTINO ---
             const selectDestinoVal = document.getElementById('rackDestino')?.value || '';
@@ -3476,10 +3459,10 @@ document.addEventListener('click', (e) => {
                             actualizarTarimasDisponiblesSalida();
                             return;
                         }
-                        const ok = confirm(`${errData.detalle}\n\n¿Deseas agregar OTRA tarima en ese mismo slot de todos modos?`);
+                        const ok = confirm(`${errData.detalle}\n\n¿Apilar de todos modos?`);
                         if (!ok) {
                             mensaje.style.color = 'var(--warning)';
-                            mensaje.textContent = 'Operación cancelada por el operador.';
+                            mensaje.textContent = 'Cancelado.';
                             return;
                         }
                         confirmarRackOcupadoPendiente = true;
@@ -3505,7 +3488,7 @@ document.addEventListener('click', (e) => {
                     }
 
                     mensaje.style.color = 'var(--kpa-green)';
-                    mensaje.textContent = '¡Movimiento guardado con éxito!';
+                    mensaje.textContent = 'Movimiento guardado.';
                     // SALIDA que vació la posición: el servidor bajó las tarimas de arriba
                     const datosGuardado = await response.clone().json().catch(() => ({}));
                     if (Array.isArray(datosGuardado.reacomodo) && datosGuardado.reacomodo.length) {
@@ -3547,6 +3530,7 @@ document.addEventListener('click', (e) => {
                     if (vistaPrevia) vistaPrevia.style.display = 'none';
                     reiniciarComponentesTarima();
                     mostrarComponentesSalida(null);
+                    actualizarLadoManga();
                     cargarRecetaProyecto('');
                     const inputNota = document.getElementById('inputNotaLote6');
                     if (inputNota) inputNota.value = '';
@@ -3803,10 +3787,7 @@ document.addEventListener('click', (e) => {
                         `;
                     }
 
-                    const estaLlenoAlTope = items.some(it => {
-                        const txt = (it.ubicacion_destino || '').toUpperCase();
-                        return txt.includes('LLENO') || txt.includes('MANGA') || txt.includes('AMBOS');
-                    });
+                    const estaLlenoAlTope = ladoSinPosicionLibre(items);
 
                     const totalPzas = items.reduce((acc, it) => acc + (parseInt(it.piezas, 10) || 0), 0);
                     const proyectos = items.map(it => it.proyecto || 'EXP').join(', ');
@@ -4304,12 +4285,13 @@ document.addEventListener('click', (e) => {
                 if (res.status === 413) throw new Error('El archivo es demasiado grande (máximo 15 MB).');
                 const fmt = (n) => Number(n || 0).toLocaleString('es-MX');
                 const c = r.columnas;
-                const detalleColumnas = c ? `<div style="margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--text-muted);">Hoja ${escaparHtmlForecast(c.hoja)}${c.fila_encabezados ? `, encabezados en la fila ${c.fila_encabezados}` : ''}. Proyecto: ${escaparHtmlForecast(c.proyecto)}.${c.cantidad ? ` Cantidad: ${escaparHtmlForecast(c.cantidad)}.` : ''}${c.fecha ? ` Fecha: ${escaparHtmlForecast(c.fecha)}.` : ' Fecha: la que escribiste arriba.'}${c.cliente ? ` Cliente: ${escaparHtmlForecast(c.cliente)}.` : ''}</div>` : '';
+                const detalleColumnas = c ? `<div style="margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--text-muted);">Hoja ${escaparHtmlForecast(c.hoja)}${c.fila_encabezados ? `, encabezados en la fila ${c.fila_encabezados}` : ''}. Proyecto: ${escaparHtmlForecast(c.proyecto)}.${c.cantidad ? ` Cantidad: ${escaparHtmlForecast(c.cantidad)}.` : ''}${c.fecha ? ` Fecha: ${escaparHtmlForecast(c.fecha)}.` : ' Fecha: la que escribiste arriba.'}${c.cliente ? ` Cliente: ${escaparHtmlForecast(c.cliente)}.` : ''}${c.planta ? ` Planta: ${escaparHtmlForecast(c.planta)}.` : ''}</div>` : '';
                 if (!res.ok) {
                     mostrar('error', escaparHtmlForecast(r.error || 'No se pudo procesar el Excel. Intenta de nuevo.') + detalleColumnas + listaFilasConProblema(r.omitidas, r.total_omitidas));
                     return;
                 }
-                let html = `Se importaron ${fmt(r.importados)} proyectos al Forecast.`;
+                let html = escaparHtmlForecast(r.resumen || `Se importaron ${fmt(r.proyectos)} proyectos.`);
+                if (r.plantas && r.plantas.length) html += `<div style="margin-top: 8px; font-weight: 600;">${r.plantas.map(p => `${escaparHtmlForecast(p.planta)}: ${fmt(p.proyectos)}`).join(' · ')}</div>`;
                 if (r.duplicados) html += `<div style="margin-top: 8px; font-weight: 600;">${r.duplicados === 1 ? '1 renglón ya estaba registrado igual y no se duplicó.' : `${fmt(r.duplicados)} renglones ya estaban registrados igual y no se duplicaron.`}</div>`;
                 if (r.no_encontrados && r.no_encontrados.length) {
                     html += `<div style="margin-top: 8px; color: var(--warning);">Proyecto no encontrado en el Master: ${r.no_encontrados.slice(0, 15).map(escaparHtmlForecast).join(', ')}${r.no_encontrados.length > 15 ? ` y ${r.no_encontrados.length - 15} más` : ''}. Se guardaron con esa nota; no tendrán desglose de componentes hasta que estén en el Master.</div>`;
@@ -4624,7 +4606,7 @@ document.addEventListener('click', (e) => {
             const explicacion = document.getElementById('aiExplicacion');
 
             if (!proyectoInput) {
-                alert(" Primero escribe el Número de Proyecto / Material para que la IA pueda buscar coincidencias.");
+                alert('Escribe el proyecto.');
                 document.getElementById('proyectoInput').focus();
                 return;
             }
@@ -4650,72 +4632,46 @@ document.addEventListener('click', (e) => {
             }
 
             // =====================================================================
-            // 2. MAPA DE OCUPACIÓN FÍSICA
+            // 2. OCUPACIÓN REAL POR POSICIÓN (del inventario vivo, no de lo que capturó el operador)
+            // Cada lado de un nivel tiene hasta MAX_POS_APILADA posiciones (1 = sobre la viga, 2+ = apilada).
+            // Una tarima ocupa su posición; una MANGA (lado AMBOS) ocupa esa posición en los dos lados.
+            // Un lado está lleno cuando ya no le queda ninguna posición libre.
             // =====================================================================
+            const MAX_POS_APILADA = 5;
+            const esManga = actualizarLadoManga();
             const mapaOcupacion = {};
             for (let r = 1; r <= 19; r++) {
-                mapaOcupacion[r] = {
-                    totalTarimas: 0,
-                    proyectos: new Set(),
-                    bahias: {} 
-                };
+                mapaOcupacion[r] = { tarimas: new Set(), proyectos: new Set(), lados: {} };
                 for (let n = 1; n <= 4; n++) {
-                    mapaOcupacion[r].bahias[`${n}-IZQUIERDO`] = { ocupada: false, lleno: false, items: [] };
-                    mapaOcupacion[r].bahias[`${n}-DERECHO`] = { ocupada: false, lleno: false, items: [] };
+                    mapaOcupacion[r].lados[`${n}-IZQUIERDO`] = new Set();
+                    mapaOcupacion[r].lados[`${n}-DERECHO`] = new Set();
                 }
             }
-
+            // En REUBICACIÓN la tarima que se mueve libera su lugar: no cuenta como ocupada
+            const idxMovida = tipoMovimientoSeleccionado === 'REUBICACION' ? document.getElementById('selectTarimaSalida')?.value : '';
+            const claveMovida = (idxMovida !== '' && idxMovida != null && tarimasDisponiblesSalida[parseInt(idxMovida, 10)])
+                ? String(tarimasDisponiblesSalida[parseInt(idxMovida, 10)].clave_ubicacion || '').toUpperCase() : '';
             (listaInventarioGlobal || []).forEach(item => {
-                const rRaw = String(item.rack || '').toUpperCase();
-                const ubiRaw = String(item.ubicacion_destino || '').toUpperCase();
-                if (rRaw === 'PISO' || rRaw === 'LOTE 6' || ubiRaw.includes('PISO') || ubiRaw.includes('LOTE 6')) return;
-                
-                let rNum = null;
-                if (item.rack && item.rack !== 'N/A') {
-                    rNum = parseInt(String(item.rack).replace(/\D/g, ''), 10);
-                } else if (item.ubicacion_destino) {
-                    const m = item.ubicacion_destino.match(/RACK\s*R?([0-9]+)/i);
-                    if (m) rNum = parseInt(m[1], 10);
-                }
-
-                if (!rNum || rNum < 1 || rNum > 19) return;
-
-                const txt = (item.ubicacion_destino || '').toUpperCase();
-                const proy = (item.proyecto || '').toUpperCase();
-                mapaOcupacion[rNum].totalTarimas++;
-                mapaOcupacion[rNum].proyectos.add(proy);
-
-                for (let n = 1; n <= 4; n++) {
-                    const matchNivel = new RegExp(`Nivel:?\\s*N?${n}\\b`, 'i').test(txt);
-                    if (matchNivel) {
-                        const esIzq = txt.includes('IZQ') || txt.includes('MANGA') || txt.includes('AMBOS');
-                        const esDer = txt.includes('DER') || txt.includes('MANGA') || txt.includes('AMBOS');
-                        const estaLleno = txt.includes('LLENO') || txt.includes('MANGA') || txt.includes('AMBOS');
-
-                        if (esIzq) {
-                            mapaOcupacion[rNum].bahias[`${n}-IZQUIERDO`].ocupada = true;
-                            if (estaLleno) mapaOcupacion[rNum].bahias[`${n}-IZQUIERDO`].lleno = true;
-                            mapaOcupacion[rNum].bahias[`${n}-IZQUIERDO`].items.push(item);
-                        }
-                        if (esDer) {
-                            mapaOcupacion[rNum].bahias[`${n}-DERECHO`].ocupada = true;
-                            if (estaLleno) mapaOcupacion[rNum].bahias[`${n}-DERECHO`].lleno = true;
-                            mapaOcupacion[rNum].bahias[`${n}-DERECHO`].items.push(item);
-                        }
-                    }
-                }
+                if (!(parseInt(item.piezas, 10) > 0)) return;
+                if (claveMovida && String(item.clave_ubicacion || '').toUpperCase() === claveMovida) return;
+                const m = String(item.clave_ubicacion || '').toUpperCase().match(/^RACK\s*R?(\d+)__NIVEL\s*N?(\d+)__([A-Z0-9]+)__POS\s*(\d+)$/);
+                if (!m) return;
+                const r = parseInt(m[1], 10), n = parseInt(m[2], 10), l = m[3], p = parseInt(m[4], 10);
+                if (!mapaOcupacion[r] || n < 1 || n > 4) return;
+                const lados = l.startsWith('IZQ') ? ['IZQUIERDO'] : l.startsWith('DER') ? ['DERECHO'] : (l === 'AMBOS' || l === 'MANGA') ? ['IZQUIERDO', 'DERECHO'] : [];
+                lados.forEach(lado => mapaOcupacion[r].lados[`${n}-${lado}`].add(p));
+                mapaOcupacion[r].tarimas.add(`${n}-${l}-${p}`);
+                mapaOcupacion[r].proyectos.add(String(item.proyecto || '').toUpperCase());
             });
+            const rackTieneProyecto = (r) => [...mapaOcupacion[r].proyectos].some(p => p === proyectoInput || p.startsWith(`${proyectoInput}-`));
 
             // =====================================================================
-            // 3. MOTOR DIFUSO CON ROTACIÓN ABC
+            // 3. PUNTAJE: CERO APILAMIENTO + ROTACIÓN ABC
+            // Un lado vacío siempre gana a apilar; un rack vacío va primero. Apilar es la última opción
+            // y, si hay que hacerlo, se prefiere la pila más baja (posición 2 antes que 3).
             // =====================================================================
-            let mejorRack = null;
-            let mejorNivel = null;
-            let mejorLado = null;
-            let mejorPuntuacion = -1;
-                        let razonIA = "";
-
-            const esCargaPesada = piezasInput >= 1000; 
+            let mejor = null;
+            const esCargaPesada = piezasInput >= 1000;
 
             // Histórico: racks que este operador rechazó más de 5 veces no se sugieren
             const racksRechazados = await obtenerRacksRechazadosIA();
@@ -4726,110 +4682,117 @@ document.addEventListener('click', (e) => {
             racksOmitidos = [...excluir].sort((a, b) => a - b);
             for (let r = 1; r <= 19; r++) {
                 if (excluir.has(r)) continue;
+                const rack = mapaOcupacion[r];
                 let puntuacionRack = 0;
-                let razonesRack = [];
+                const razonesRack = [];
 
-                // Si el rack ya tiene este material, nos ayuda a no regarlo
-                if (mapaOcupacion[r].proyectos.has(proyectoInput)) {
-                    puntuacionRack += 100; 
-                    razonesRack.push("ya hay de este material aquí, no lo reguemos");
+                if (rack.tarimas.size === 0) {
+                    puntuacionRack += 200;
+                    razonesRack.push('el rack está vacío');
+                } else {
+                    if (rackTieneProyecto(r)) {
+                        puntuacionRack += 100;
+                        razonesRack.push('ya hay de este proyecto en el rack');
+                    }
+                    if (rack.tarimas.size < 4) puntuacionRack += 30;
+                    else if (rack.tarimas.size > 10) puntuacionRack -= 50;
                 }
 
-                // Balanceo  racks vacíos o con pocas tarimas suman puntos
-                if (mapaOcupacion[r].totalTarimas === 0) puntuacionRack += 50;
-                else if (mapaOcupacion[r].totalTarimas < 4) puntuacionRack += 30;
-                else if (mapaOcupacion[r].totalTarimas > 10) puntuacionRack -= 50; 
-
                 for (let n = 1; n <= 4; n++) {
-                    for (let lado of ['IZQUIERDO', 'DERECHO']) {
-                        const bahia = mapaOcupacion[r].bahias[`${n}-${lado}`];
-                        
-                        if (bahia.lleno) continue;
+                    for (const lado of (esManga ? ['AMBOS'] : ['IZQUIERDO', 'DERECHO'])) {
+                        const ocupadas = lado === 'AMBOS'
+                            ? new Set([...rack.lados[`${n}-IZQUIERDO`], ...rack.lados[`${n}-DERECHO`]])
+                            : rack.lados[`${n}-${lado}`];
+                        // Primera posición libre (de abajo hacia arriba); sin posición libre el lado está lleno
+                        let pos = null;
+                        for (let p = 1; p <= MAX_POS_APILADA; p++) if (!ocupadas.has(p)) { pos = p; break; }
+                        if (pos === null) continue;
+                        // REUBICACIÓN: no sugerir el mismo lugar donde ya está la tarima
+                        if (claveMovida && claveMovida === `RACK ${r}__NIVEL ${n}__${lado}__POS ${pos}`) continue;
+                        const debajo = [...ocupadas].filter(p => p < pos).length;
 
-                        let puntuacionBahia = puntuacionRack;
-                        let razonBahia = [...razonesRack];
+                        let puntuacion = puntuacionRack;
+                        const razones = [...razonesRack];
 
-                        
-                        if (esCargaPesada) {
-                            if (n === 1) { 
-                                puntuacionBahia += 150; 
-                                razonBahia.push("la carga viene muy pesada, va aquí abajo "); 
-                            } else { 
-                                puntuacionBahia -= 100; 
-                            }
-                        } else if (rotacion === 'A') {
-                            if (n === 1) { puntuacionBahia += 100; razonBahia.push("es un proyecto que se mueve mucho, lo dejamos a la mano en el piso"); }
-                            else if (n === 2) { puntuacionBahia += 80; razonBahia.push("es un proyecto de alta rotación, aqui va ir"); }
-                            else { puntuacionBahia -= 50; }
-                        } else if (rotacion === 'B') {
-                            if (n === 2 || n === 3) { puntuacionBahia += 70; razonBahia.push("rotación media, nivel intermedio es perfecto"); }
-                            else if (n === 1) { puntuacionBahia += 30; }
-                            else { puntuacionBahia += 10; }
-                        } else {
-                            if (n === 4) { puntuacionBahia += 80; razonBahia.push("se mueve poco, lo subimos hasta arriba "); }
-                            else if (n === 3) { puntuacionBahia += 50; }
-                            else { puntuacionBahia -= 30; }
+                        if (ocupadas.size === 0) {
+                            puntuacion += 700;
+                            if (rack.tarimas.size > 0) razones.push(lado === 'AMBOS' ? 'los dos lados de este nivel están vacíos' : 'el lado está vacío');
+                        } else if (debajo > 0) {
+                            puntuacion -= 300 * debajo;
+                            razones.push(`no queda un lado vacío y aquí se apila sobre ${debajo === 1 ? '1 tarima' : `${debajo} tarimas`}`);
                         }
 
-                        if (puntuacionBahia > mejorPuntuacion) {
-                            mejorPuntuacion = puntuacionBahia;
-                            mejorRack = r;
-                            mejorNivel = n;
-                            mejorLado = lado;
-                            
-                            // Construimos una explicación más natural
-                            if (razonBahia.length > 0) {
-                                razonIA = `Te sugiero este lugar porque ${razonBahia.join(' y ')}.`;
-                            } else {
-                                razonIA = "Es el espacio más libre y seguro que tenemos";
-                            }
+                        if (esCargaPesada) {
+                            if (n === 1) { puntuacion += 150; razones.push('la carga es pesada y va abajo'); }
+                            else puntuacion -= 100;
+                        } else if (rotacion === 'A') {
+                            if (n === 1) { puntuacion += 100; razones.push('el proyecto se mueve mucho y queda a la mano'); }
+                            else if (n === 2) { puntuacion += 80; razones.push('el proyecto es de alta rotación'); }
+                            else puntuacion -= 50;
+                        } else if (rotacion === 'B') {
+                            if (n === 2 || n === 3) { puntuacion += 70; razones.push('rotación media, va en nivel intermedio'); }
+                            else if (n === 1) puntuacion += 30;
+                            else puntuacion += 10;
+                        } else {
+                            if (n === 4) { puntuacion += 80; razones.push('se mueve poco y va arriba'); }
+                            else if (n === 3) puntuacion += 50;
+                            else puntuacion -= 30;
+                        }
+
+                        if (!mejor || puntuacion > mejor.puntuacion) {
+                            mejor = { puntuacion, rack: r, nivel: n, lado, pos, debajo, razones };
                         }
                     }
                 }
             }
-            if (mejorRack) break;
+            if (mejor) break;
             }
 
             // 4. APLICAR VALORES
-            if (mejorRack && mejorNivel && mejorLado) {
+            if (mejor) {
                 const selectRack = document.getElementById('rackDestino');
                 const selectNivel = document.getElementById('nivelDestino');
                 const selectLado = document.getElementById('ladoDestino');
+                const selectPos = document.getElementById('apiladoDestino');
 
-                if (selectRack) selectRack.value = String(mejorRack);
-                if (selectNivel) selectNivel.value = String(mejorNivel);
-                if (selectLado) selectLado.value = mejorLado;
-                // Abre los detalles de nivel, lado y casilla de Manga
+                if (selectRack) selectRack.value = String(mejor.rack);
                 verificarDestinoLote6();
-                
-                if (typeof verificarDestinoLote6 === 'function') verificarDestinoLote6(); 
+                if (selectNivel) selectNivel.value = String(mejor.nivel);
+                if (esManga) actualizarLadoManga();
+                else if (selectLado) selectLado.value = mejor.lado;
+                if (selectPos) selectPos.value = String(mejor.pos);
 
                 cajaSugerencia.style.display = 'block';
-                const nombreNivelLegible = mejorNivel === 1 ? 'Nivel 1 (Piso)' : (mejorNivel === 4 ? 'Nivel 4 (Alto)' : `Nivel ${mejorNivel}`);
-                
-                // Agregamos la rotación al título para que se vea en la pantalla
-                tituloSugerencia.textContent = `[Rotación ${rotacion}] RACK ${mejorRack} • ${nombreNivelLegible} • LADO ${mejorLado}`;
-                explicacion.innerHTML = razonIA + (racksOmitidos.length
+                const lugar = `RACK ${mejor.rack} · Nivel ${mejor.nivel}`;
+                tituloSugerencia.innerHTML = esManga
+                    ? `${lugar}<br>Izquierdo posición ${mejor.pos} y Derecho posición ${mejor.pos}`
+                    : `${lugar} · ${mejor.lado === 'IZQUIERDO' ? 'Izquierdo' : 'Derecho'} · Posición ${mejor.pos}`;
+                const razon = mejor.razones.length
+                    ? `${mejor.razones.join(', ')}.`.replace(/^./, c => c.toUpperCase())
+                    : 'Es el espacio más libre que hay.';
+                explicacion.innerHTML = (esManga ? 'Es manga y ocupa los dos lados. ' : '') + escaparHtmlEtiqueta(razon) + ` Rotación ${rotacion}.` + (racksOmitidos.length
                     ? `<br><span style="opacity:.8;font-size:12px;">Omití ${racksOmitidos.length === 1 ? 'el RACK' : 'los RACKS'} ${racksOmitidos.join(', ')} porque los has rechazado más de 5 veces.</span>`
                     : '');
 
                 registrarSugerenciaIA({
                     id_proyecto: proyectoInput,
                     cantidad: piezasInput,
-                    rack_sugerido: String(mejorRack),
-                    nivel_sugerido: String(mejorNivel),
-                    lado_sugerido: mejorLado,
-                    ubicacion_sugerida: `RACK ${mejorRack} | NIVEL ${mejorNivel} | ${mejorLado}`
+                    rack_sugerido: String(mejor.rack),
+                    nivel_sugerido: String(mejor.nivel),
+                    lado_sugerido: mejor.lado,
+                    ubicacion_sugerida: esManga
+                        ? `RACK ${mejor.rack} | NIVEL ${mejor.nivel} | IZQUIERDO POS ${mejor.pos} Y DERECHO POS ${mejor.pos}`
+                        : `RACK ${mejor.rack} | NIVEL ${mejor.nivel} | ${mejor.lado} | POS ${mejor.pos}`
                 });
 
-                [selectRack, selectNivel, selectLado].forEach(el => {
+                [selectRack, selectNivel, selectLado, selectPos].forEach(el => {
                     if (el) {
                         el.style.borderColor = '#a855f7';
                         setTimeout(() => { el.style.borderColor = 'var(--border-color)'; }, 2500);
                     }
                 });
             } else {
-                alert(" Almacén al 100% de capacidad. No se encontraron bahías disponibles.");
+                alert(esManga ? 'No hay un nivel con los dos lados libres en ningún rack.' : 'No hay posiciones libres en los racks.');
             }
         }
         async function eliminarMovimiento(id) {
@@ -4872,16 +4835,7 @@ document.addEventListener('click', (e) => {
                 if (bloqueDetallesRack) bloqueDetallesRack.style.display = 'none';
                 if (bloqueNota) {
                     bloqueNota.style.display = 'block';
-                    if (labelNota) {
-                        labelNota.textContent = val === 'PISO' 
-                            ? "Referencia en piso (opcional):" 
-                            : "Referencia en Lote 6 (opcional):";
-                    }
-                    if (inputNota) {
-                        inputNota.placeholder = val === 'PISO' 
-                            ? "EJ. FRENTE AL RACK 4, PASILLO CENTRAL" 
-                            : "EJ. JUNTO A LA CORTINA, AL FONDO, FILA 2";
-                    }
+                    if (labelNota) labelNota.textContent = 'Referencia:';
                 }
             } else if (val !== '') {
                 
@@ -5259,14 +5213,47 @@ document.addEventListener('click', (e) => {
 
             if (typeof actualizarTarimasDisponiblesSalida === 'function') actualizarTarimasDisponiblesSalida();
 
-            // Si están moviendo una manga, activa en automático la casilla de ambos lados
-    const checkManga = document.getElementById('ambosLadosCheck');
-    if (checkManga && compFinal.includes('MANGA')) {
-        checkManga.checked = true;
-    }
+            actualizarLadoManga();
 
 
         }
+
+        // MANGA / MEDIA MANGA (o nombres viejos del stock que contengan MANGA) ocupa los dos lados del rack
+        const esNombreManga = (t) => String(t || '').toUpperCase().includes('MANGA');
+        function esMovimientoManga() {
+            if (tipoMovimientoSeleccionado === 'ENTRADA') return obtenerComponentesTarima().some(c => esNombreManga(c.componente));
+            if (tipoMovimientoSeleccionado !== 'REUBICACION') return false;
+            const idx = document.getElementById('selectTarimaSalida')?.value;
+            const tarima = (idx !== '' && idx != null) ? tarimasDisponiblesSalida[parseInt(idx, 10)] : null;
+            const comp = document.getElementById('selectComponente')?.value || '';
+            if (comp === '__VARIOS_COMPONENTES__') {
+                return !!tarima && ((obtenerComponentesSalida(tarima) || {}).lista || []).some(c => esNombreManga(c.componente));
+            }
+            if (!tarima) {
+                const otro = document.getElementById('inputComponenteOtro')?.value || '';
+                return esNombreManga(comp === 'OTRO' ? otro : comp);
+            }
+            if (comp === '__TARIMA_COMPLETA__') {
+                return esNombreManga(tarima.proyecto) || (tarima.componentes || []).some(c => esNombreManga(c.nombre))
+                    || String(tarima.clave_ubicacion || '').split('__')[2] === 'AMBOS';
+            }
+            return esNombreManga(tarima.proyecto);
+        }
+        // Fija el lado de destino en "IZQUIERDO Y DERECHO" cuando es manga. Regresa true si es manga.
+        function actualizarLadoManga() {
+            const sel = document.getElementById('ladoDestino');
+            const manga = esMovimientoManga();
+            if (!sel) return manga;
+            const opt = sel.querySelector('option[value="AMBOS"]');
+            if (opt) opt.hidden = opt.disabled = !manga;
+            if (manga) sel.value = 'AMBOS';
+            else if (sel.value === 'AMBOS') sel.value = '';
+            sel.disabled = manga;
+            return manga;
+        }
+        document.getElementById('formMovimiento')?.addEventListener('change', (ev) => {
+            if (ev.target && ev.target.id !== 'ladoDestino') actualizarLadoManga();
+        });
 
         // SALIDA de tarima completa: las piezas salen solas del total de la tarima elegida
         function esSalidaTarimaCompleta() {
