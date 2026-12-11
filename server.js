@@ -347,12 +347,13 @@ const ladosSeTraslapan = (a, b) => a === b || a === 'AMBOS' || b === 'AMBOS';
 // MANGA y MEDIA MANGA (y nombres viejos del stock que contengan MANGA) ocupan los dos lados del rack
 const esComponenteManga = (nombre) => /MANGA/.test(String(nombre || '').toUpperCase());
 
-// Marca que deja un lado lleno aunque tenga una sola tarima (la elige el operador; las mangas la llevan siempre)
+// Marca que deja un lado lleno aunque tenga una sola tarima (solo la elige el operador)
 const MARCA_LLENO = '[LLENO AL TOPE]';
 
-// Un lado ya no admite tarimas si alguna de las que tiene es manga (ocupa todo el lado) o quedó marcada
-// "LLENO AL TOPE" al entrar. Las 5 posiciones ocupadas se revisan aparte (MAX_POSICION_APILADA).
-const tarimaLlenaLado = (t) => t.l === 'AMBOS' || esComponenteManga(t.proyecto) || /LLENO/i.test(t.ubicacion || '');
+// Un lado ya no admite tarimas si alguna de las que tiene quedó marcada "LLENO AL TOPE" por el operador
+// (la tarima es tan grande que no cabe nada encima). Una manga ocupa los dos lados de su posición pero
+// NO llena el lado: se puede apilar encima. Las 5 posiciones ocupadas se revisan aparte (MAX_POSICION_APILADA).
+const tarimaLlenaLado = (t) => /LLENO/i.test(t.ubicacion || '');
 
 // Tarimas que HOY tienen piezas en ese rack + nivel (y lado traslapado).
 // Regresa [{ r, n, l, p, proyecto, piezas, ubicacion }]. Las posiciones liberadas por SALIDA/REUBICACIÓN ya no aparecen.
@@ -841,10 +842,10 @@ app.post('/api/movimientos', (req, res) => {
             }
             posDestinoFinal = String(posNum);
 
-            // MANGA / MEDIA MANGA ocupa los dos lados y los deja llenos: se detecta por el nombre del componente
-            // que entra o que se mueve, sin preguntarle al operador. En las demás tarimas el operador decide si
-            // queda "LLENO AL TOPE" (lado = "IZQUIERDO [LLENO AL TOPE]", como se guardaba antes); sin la marca
-            // el lado admite más tarimas hasta las 5 posiciones.
+            // MANGA / MEDIA MANGA ocupa los dos lados de su posición: se detecta por el nombre del componente
+            // que entra o que se mueve, sin preguntarle al operador. Solo el operador decide si la tarima deja el
+            // lado "LLENO AL TOPE" (lado = "IZQUIERDO [LLENO AL TOPE]", como se guardaba antes), también en mangas;
+            // sin la marca el lado admite más tarimas encima hasta las 5 posiciones.
             const nombresMovidos = componentesTarima
                 ? componentesTarima.map(c => c.componente)
                 : componentesSalida
@@ -854,7 +855,7 @@ app.post('/api/movimientos', (req, res) => {
             const mueveTarimaCompleta = tipoMov === 'REUBICACION' && Array.isArray(data.componentes_salida) && data.componentes === undefined;
             const marcadoLleno = data.lleno_al_tope === true || /LLENO/i.test(String(ladoDestinoFinal));
             if (nombresMovidos.some(esComponenteManga) || (mueveTarimaCompleta && ladoOrigenTarima === 'AMBOS')) {
-                ladoDestinoFinal = `AMBOS ${MARCA_LLENO}`;
+                ladoDestinoFinal = 'AMBOS' + (marcadoLleno ? ` ${MARCA_LLENO}` : '');
             } else {
                 ladoDestinoFinal = (normalizarCoordenada('', '', ladoDestinoFinal, '').l || 'IZQUIERDO') + (marcadoLleno ? ` ${MARCA_LLENO}` : '');
             }
@@ -922,7 +923,7 @@ app.post('/api/movimientos', (req, res) => {
                 const enPosicion = enLado.filter(t => t.p === coord.p);
                 const ubicTxt = `Rack ${coord.r}, Nivel ${coord.n}, Lado ${coord.l}`;
 
-                // Lado lleno: una manga o una tarima marcada LLENO AL TOPE, o las 5 posiciones ocupadas.
+                // Lado lleno: una tarima marcada LLENO AL TOPE por el operador, o las 5 posiciones ocupadas.
                 // Bloqueo duro: físicamente ya no cabe, no importa cuántas tarimas haya.
                 const llenas = enLado.filter(tarimaLlenaLado);
                 const posiciones = new Set(enLado.map(t => t.p));
