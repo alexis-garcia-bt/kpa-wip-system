@@ -335,6 +335,9 @@
             border: 1px solid var(--border-color); padding: 5px 10px; border-radius: 999px;
         }
         .tabla-auditoria td { font-size: 12.5px; }
+        .ubicacion-acceso { display: inline-flex; align-items: flex-start; gap: 6px; color: var(--text-main); font-weight: 600; line-height: 1.35; }
+        .ubicacion-acceso .icono-mapa { flex: 0 0 auto; color: var(--kpa-cyan); margin-top: 1px; }
+        .ubicacion-acceso.pendiente { color: var(--text-muted); font-weight: 500; }
         .tabla-auditoria .evento { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.4px; white-space: nowrap; }
         .tabla-auditoria .evento.ok { color: var(--kpa-green); background: rgba(52, 211, 153, 0.12); }
         .tabla-auditoria .evento.recordada { color: var(--kpa-cyan); background: rgba(56, 189, 248, 0.12); }
@@ -1861,7 +1864,7 @@ body { min-height: 100dvh; }
                                 <th>Usuario</th>
                                 <th>Evento</th>
                                 <th>Dispositivo</th>
-                                <th>IP</th>
+                                <th>Ubicación Aproximada</th>
                             </tr>
                         </thead>
                         <tbody id="tablaAuditoriaBody">
@@ -2371,15 +2374,55 @@ function fechaHoraMexico(iso) {
     };
 }
 
-async function cargarAuditoria() {
+// Ubicación por IP: "Ciudad, Estado (ISP)" con ícono de mapa; la IP queda abajo en pequeño
+const ICONO_MAPA = '<svg class="icono-mapa" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>';
+
+function textoUbicacionAcceso(r) {
+    const val = (v) => (v && v !== 'Desconocido' ? v : '');
+    const ciudad = val(r.ciudad), region = val(r.region), isp = val(r.isp);
+    if (!ciudad && !region && !isp) return '';
+    const lugar = [ciudad, region].filter(Boolean).join(', ') || 'Lugar desconocido';
+    return isp ? `${lugar} (${isp})` : lugar;
+}
+
+function htmlUbicacionAcceso(r) {
+    const texto = textoUbicacionAcceso(r);
+    let principal;
+    if (texto) principal = `<span class="ubicacion-acceso">${ICONO_MAPA}<span>${escHtml(texto)}</span></span>`;
+    else if (r.ciudad == null && esRegistroReciente(r)) principal = '<span class="ubicacion-acceso pendiente">Ubicando</span>';
+    else if (r.ciudad == null) principal = '<span class="ubicacion-acceso pendiente">Sin dato</span>';
+    else principal = '<span class="ubicacion-acceso pendiente">Desconocido</span>';
+    return `${principal}<span class="ua" style="font-family: monospace;">IP ${escHtml(r.ip || 'N/D')}</span>`;
+}
+
+function esRegistroReciente(r) {
+    const t = new Date(r.fecha).getTime();
+    return !isNaN(t) && Date.now() - t < 2 * 60 * 1000;
+}
+
+let _reintentosUbicacion = 0;
+let _timerUbicacion = null;
+
+async function cargarAuditoria(esReintento) {
+    if (!esReintento) _reintentosUbicacion = 0;
+    clearTimeout(_timerUbicacion);
     const tbody = document.getElementById('tablaAuditoriaBody');
     if (!tbody || !esSuperAdminActivo()) return;
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align: center;">Cargando registros</td></tr>';
+    if (!esReintento) tbody.innerHTML = '<tr><td colspan="6" style="text-align: center;">Cargando registros</td></tr>';
     try {
         const lista = await fetchConSesion('/api/auditoria/accesos?limite=500');
         if (!esSuperAdminActivo()) return;
         _listaAuditoria = Array.isArray(lista) ? lista : [];
         renderizarAuditoria();
+        // Si un acceso de hace un momento todavía no tiene ubicación, se vuelve a consultar en unos segundos
+        const pendientes = _listaAuditoria.some(r => r.ciudad == null && esRegistroReciente(r));
+        if (pendientes && _reintentosUbicacion < 3) {
+            _reintentosUbicacion++;
+            _timerUbicacion = setTimeout(() => {
+                const tab = document.getElementById('tab-auditoria');
+                if (tab && tab.classList.contains('active')) cargarAuditoria(true);
+            }, 3000);
+        }
     } catch (err) {
         tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--danger);">${escHtml(err.message)}</td></tr>`;
     }
@@ -2394,7 +2437,7 @@ function renderizarAuditoria() {
     const filas = _listaAuditoria.filter(r => {
         if (tipo && r.tipo !== tipo) return false;
         if (!texto) return true;
-        return [r.nombre, r.rol, r.dispositivo, r.navegador, r.ip, r.modo].join(' ').toUpperCase().includes(texto);
+        return [r.nombre, r.rol, r.dispositivo, r.navegador, r.ip, r.modo, r.ciudad, r.region, r.isp].join(' ').toUpperCase().includes(texto);
     });
 
     if (resumen) {
@@ -2421,7 +2464,7 @@ function renderizarAuditoria() {
             <td><strong>${escHtml(r.nombre)}</strong><span class="ua">${escHtml(r.rol || '')}</span></td>
             <td><span class="evento ${clase}">${evento}</span></td>
             <td><strong>${escHtml(r.dispositivo || 'Desconocido')}</strong> · ${escHtml(r.navegador || 'Otro')}<span class="ua">${escHtml(r.modo || '')}${r.user_agent ? ` · ${escHtml(r.user_agent)}` : ''}</span></td>
-            <td style="font-family: monospace;">${escHtml(r.ip || 'N/D')}</td>
+            <td>${htmlUbicacionAcceso(r)}</td>
         </tr>`;
     }).join('');
 }
