@@ -274,6 +274,60 @@
         /* Indicador "En línea" del personal */
         .dot-online[title="En línea"] { box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.22), 0 0 8px rgba(52, 211, 153, 0.7); }
 
+        /* ---------- Bloqueo sin sesión: solo Login (Operación) y Contacto ---------- */
+        body.sin-sesion .nav-tabs .tab-btn:not([data-publica]) { display: none !important; }
+        body.sin-sesion .tab-content:not(#tab-operacion):not(#tab-contacto) { display: none !important; }
+        body.sin-sesion #kpisEncabezado { visibility: hidden; }
+
+        /* Personal & Accesos: la tarjeta siempre con fondo sólido (nunca transparente) */
+        #tab-personal .card, #tab-auditoria .card, #tarjetaEnLinea { background-color: var(--bg-panel) !important; }
+        #tab-personal .table-wrap, #tab-auditoria .table-wrap { background: var(--bg-panel); }
+        #tablaPersonalBody .id-real { display: block; font-size: 10px; color: var(--text-muted); font-weight: 600; }
+
+        /* Botón secundario (Editar, Actualizar) */
+        .btn-secundario {
+            background: transparent; color: var(--kpa-cyan); border: 1px solid var(--kpa-cyan);
+            padding: 7px 14px; border-radius: 10px; font-size: 12px; font-weight: 800; cursor: pointer; font-family: inherit;
+            letter-spacing: 0.3px; text-transform: none;
+        }
+        .btn-secundario:hover { background: rgba(56, 189, 248, 0.12); }
+
+        /* Personal en línea (Contacto) */
+        .chip-en-linea {
+            font-size: 11px; font-weight: 800; color: var(--kpa-green); background: rgba(52, 211, 153, 0.12);
+            border: 1px solid rgba(52, 211, 153, 0.4); padding: 4px 10px; border-radius: 999px; white-space: nowrap; letter-spacing: 0.3px;
+        }
+        .lista-en-linea { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+        .en-linea-item {
+            display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px;
+            background: var(--bg-card); border: 1px solid var(--border-color); min-width: 0;
+        }
+        .en-linea-item.super { border-color: rgba(251, 191, 36, 0.55); background: rgba(251, 191, 36, 0.07); }
+        .en-linea-item .dot-online { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; background: var(--kpa-green); }
+        .en-linea-nombre { font-weight: 800; color: var(--text-main); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .en-linea-rol { font-size: 10.5px; font-weight: 800; letter-spacing: 0.5px; color: var(--text-muted); text-transform: uppercase; }
+        .en-linea-rol.super { color: var(--warning); }
+        .en-linea-vacio { color: var(--text-muted); font-size: 13px; padding: 6px 2px; }
+
+        /* Auditoría de acceso */
+        .auditoria-filtros { display: grid; grid-template-columns: 1fr 200px auto; gap: 10px; margin-bottom: 14px; align-items: center; }
+        .auditoria-filtros input, .auditoria-filtros select { margin: 0; padding: 10px 14px; font-size: 13px; }
+        .auditoria-resumen { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+        .auditoria-resumen span {
+            font-size: 11.5px; font-weight: 700; color: var(--text-soft); background: var(--bg-card);
+            border: 1px solid var(--border-color); padding: 5px 10px; border-radius: 999px;
+        }
+        .tabla-auditoria td { font-size: 12.5px; }
+        .tabla-auditoria .evento { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.4px; white-space: nowrap; }
+        .tabla-auditoria .evento.ok { color: var(--kpa-green); background: rgba(52, 211, 153, 0.12); }
+        .tabla-auditoria .evento.recordada { color: var(--kpa-cyan); background: rgba(56, 189, 248, 0.12); }
+        .tabla-auditoria .evento.error { color: var(--danger); background: rgba(248, 113, 113, 0.12); }
+        .tabla-auditoria .ua { display: block; font-size: 10.5px; color: var(--text-muted); max-width: 320px; white-space: normal; word-break: break-word; }
+        @media (max-width: 768px) {
+            .auditoria-filtros { grid-template-columns: 1fr; }
+            .lista-en-linea { grid-template-columns: 1fr; }
+        }
+
         /* ---------- Footer ---------- */
         footer {
             background: #060a12; border-top: 1px solid var(--border-color);
@@ -854,7 +908,7 @@ body { min-height: 100dvh; }
     <!-- LECTOR DE CÓDIGO DE BARRAS INDUSTRIAL -->
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
 </head>
-<body>
+<body class="sin-sesion">
     <!-- PANTALLA DE BIENVENIDA: no espera a nada; la carga de datos y el login corren en paralelo -->
     <div id="splashKpa" role="status" aria-label="Cargando Sistema WIP">
         <img src="logo-kpa.png?v=2" alt="KPA" onerror="this.style.display='none'">
@@ -887,7 +941,7 @@ body { min-height: 100dvh; }
         </div>
 
         <!-- 2. CÁPSULAS DE MÉTRICAS (KPIS EN VIVO) -->
-        <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+        <div id="kpisEncabezado" style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
             <div style="background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35); padding: 6px 14px; border-radius: 20px; font-size: 12px;">
                  <span style="color: var(--text-muted); font-size: 11px; font-weight: 700;">WIP:</span> <strong id="kpiTotalPiezas" style="color: var(--warning);">0 pzas</strong>
             </div>
@@ -909,7 +963,7 @@ body { min-height: 100dvh; }
     </header>
 
     <div class="nav-tabs">
-        <button class="tab-btn active" onclick="cambiarPestana('operacion', this)"> Operación WIP</button>
+        <button id="btnTabOperacion" class="tab-btn active" data-publica="1" onclick="cambiarPestana('operacion', this)"> Operación WIP</button>
         <button class="tab-btn" onclick="cambiarPestana('ubicar', this)"> Inventario WIP</button>
         <button class="tab-btn" onclick="cambiarPestana('historial', this)"> Movimientos</button>
         <button class="tab-btn" onclick="cambiarPestana('lote6', this)">  Lote 6 </button>
@@ -917,7 +971,8 @@ body { min-height: 100dvh; }
         <button id="btnTabPersonal" class="tab-btn" onclick="cambiarPestana('personal', this)" style="display: none;"> Personal & Accesos</button>
         <button id="btnTabPlaneacion" class="tab-btn" onclick="cambiarPestana('planeacion', this)" style="display: none;"> Planeación</button>
         <button id="btnTabCatalogo" class="tab-btn" onclick="cambiarPestana('catalogo', this)" style="display: none;"> Catálogo (Admin)</button>
-        <button class="tab-btn" onclick="cambiarPestana('contacto', this)"> Contacto</button>
+        <button id="btnTabAuditoria" class="tab-btn" onclick="cambiarPestana('auditoria', this)" style="display: none;"> Auditoría</button>
+        <button id="btnTabContacto" class="tab-btn" data-publica="1" onclick="cambiarPestana('contacto', this)"> Contacto</button>
     </div>
 
     <div class="main-container">
@@ -1595,7 +1650,7 @@ body { min-height: 100dvh; }
                     <table>
                         <thead>
                             <tr>
-                                <th>ID</th>
+                                <th>#</th>
                                 <th>Rol</th>
                                 <th>Nombre Completo</th>
                                 <th>Clave / PIN de Acceso</th>
@@ -1759,8 +1814,63 @@ body { min-height: 100dvh; }
             </div>
         </div>
 
+       <!-- PESTAÑA AUDITORÍA DE ACCESO (SOLO SUPER ADMIN) -->
+        <div id="tab-auditoria" class="tab-content">
+            <div class="card">
+                <h2>
+                    <span>Auditoría de Acceso · Dispositivos</span>
+                    <span style="font-size: 11px; color: var(--warning); background: rgba(251, 191, 36, 0.15); padding: 4px 10px; border-radius: 20px;">Solo Super Admin</span>
+                </h2>
+                <p style="color: var(--text-muted); font-size: 13px; margin: 0 0 18px 0;">
+                    Cada inicio de sesión guarda el dispositivo, el navegador, la IP y la fecha y hora (hora del centro de México).
+                </p>
+                <div class="auditoria-filtros">
+                    <input type="text" id="filtroAuditoria" placeholder="Buscar por nombre, dispositivo o IP" oninput="renderizarAuditoria()">
+                    <select id="filtroAuditoriaTipo" onchange="renderizarAuditoria()">
+                        <option value="">Todos los eventos</option>
+                        <option value="INICIO DE SESION">Inicio de sesión</option>
+                        <option value="SESION RECORDADA">Sesión recordada</option>
+                        <option value="PIN INCORRECTO">PIN incorrecto</option>
+                    </select>
+                    <button type="button" class="btn-secundario" onclick="cargarAuditoria()">Actualizar</button>
+                </div>
+                <div id="resumenAuditoria" class="auditoria-resumen"></div>
+                <div class="table-wrap">
+                    <table class="tabla-auditoria">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Fecha y hora</th>
+                                <th>Usuario</th>
+                                <th>Evento</th>
+                                <th>Dispositivo</th>
+                                <th>IP</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tablaAuditoriaBody">
+                            <tr><td colspan="6" style="text-align: center;">Sin registros cargados.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
        <!-- PESTAÑA 5: CONTACTO Y SOPORTE INDUSTRIAL -->
         <div id="tab-contacto" class="tab-content">
+            <!-- PERSONAL EN LÍNEA (con sesión activa) -->
+            <div id="tarjetaEnLinea" class="card">
+                <h2>
+                    <span>Personal en Línea</span>
+                    <span style="display: flex; align-items: center; gap: 10px;">
+                        <span id="kpiContactoOnline" class="chip-en-linea">0 en línea</span>
+                        <button type="button" id="btnEditarPersonalContacto" class="btn-secundario" onclick="abrirModalEditarPersonal()" style="display: none;">Editar</button>
+                    </span>
+                </h2>
+                <div id="listaEnLineaContacto" class="lista-en-linea">
+                    <div class="en-linea-vacio">Inicia sesión para ver quién está en línea.</div>
+                </div>
+            </div>
+
             <div class="card">
                 <h2>
                     <span>Soporte Operativo </span>
@@ -1882,6 +1992,35 @@ body { min-height: 100dvh; }
             </div>
         </div>
     </div>
+    <!-- VENTANA EDITAR PERSONAL (SOLO SUPER ADMIN, DESDE CONTACTO) -->
+    <div id="modalEditarPersonal" class="modal-rack-overlay" style="display: none;" onclick="cerrarModalEditarPersonal(event)">
+        <div class="modal-rack-content" onclick="event.stopPropagation()" style="max-width: 460px !important;">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 18px;">
+                <div>
+                    <h2 style="margin: 0; font-size: 19px; color: var(--kpa-cyan); border: none; padding: 0;">Editar Personal</h2>
+                    <span style="font-size: 12px; color: var(--text-muted);">Cambia el nombre o el PIN de acceso</span>
+                </div>
+                <button type="button" onclick="cerrarModalEditarPersonal()" style="background: var(--danger); color: #fff; border: none; width: 36px; height: 36px; border-radius: 50%; font-size: 18px; font-weight: bold; cursor: pointer;">✕</button>
+            </div>
+            <form onsubmit="guardarEdicionPersonal(event)">
+                <div class="form-group">
+                    <label for="editarPersonalSelect">Operador:</label>
+                    <select id="editarPersonalSelect" required onchange="seleccionarPersonalEditar()"></select>
+                </div>
+                <div class="form-group">
+                    <label for="editarPersonalNombre">Nombre completo:</label>
+                    <input type="text" id="editarPersonalNombre" required maxlength="60" oninput="this.value = this.value.toUpperCase()">
+                    <small id="avisoNombreSuperAdmin" style="display: none; color: var(--text-muted); font-size: 11px;">El nombre del Super Admin no se cambia desde aquí.</small>
+                </div>
+                <div class="form-group">
+                    <label for="editarPersonalPin">Nuevo PIN (déjalo vacío para no cambiarlo):</label>
+                    <input type="text" id="editarPersonalPin" maxlength="15" autocomplete="off" oninput="this.value = this.value.toUpperCase().replace(/\s/g, '')">
+                </div>
+                <div id="statusEditarPersonal" style="min-height: 18px; margin-bottom: 12px; font-size: 13px; font-weight: 700; text-align: center;"></div>
+                <button type="submit" id="btnGuardarEdicionPersonal" class="btn-primary" style="width: 100%; padding: 14px; font-weight: 800;">Guardar cambios</button>
+            </form>
+        </div>
+    </div>
     <script>
          const API_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
             ? 'https://kpa-wip-system.onrender.com' 
@@ -1905,10 +2044,13 @@ body { min-height: 100dvh; }
     }
         };
 
+        let personalEsDeBD = false; // false si el servidor mandó la lista de respaldo
+
         async function cargarPersonalBD() {
             try {
                 const res = await fetch(`${API_URL}/api/personal`);
                 if (res.ok) {
+                    personalEsDeBD = res.headers.get('X-Personal-Origen') === 'bd';
                     listaPersonalGlobal = await res.json();
                     renderizarTablaPersonal();
                     filtrarPersonalPorRol();
@@ -1920,6 +2062,7 @@ body { min-height: 100dvh; }
 
         let _hbTimer = null, _onlineTimer = null;
         let _setOnline = new Set();
+        let _listaOnline = [];
 
 // Mismo criterio que el servidor: mayúsculas, sin espacios sobrantes
 function normalizarNombre(n) {
@@ -1959,6 +2102,7 @@ function pintarPuntosEnLinea() {
     });
     const kpi = document.getElementById('kpiPersonalOnline');
     if (kpi) kpi.textContent = `${_setOnline.size} en línea`;
+    renderizarEnLineaContacto();
 }
 
 async function cargarPersonalEnLinea() {
@@ -1966,11 +2110,290 @@ async function cargarPersonalEnLinea() {
         const res = await fetch(`${API_URL}/api/personal/online`);
         if (!res.ok) return;
         const online = await res.json();
-        _setOnline = new Set((Array.isArray(online) ? online : []).map(p => normalizarNombre(p.nombre)));
+        if (!haySesion()) return; // Cerró sesión mientras se cargaba
+        _listaOnline = Array.isArray(online) ? online : [];
+        _setOnline = new Set(_listaOnline.map(p => normalizarNombre(p.nombre)));
         pintarPuntosEnLinea();
     } catch (e) {
         console.warn('No se pudo cargar personal en línea:', e);
     }
+}
+
+
+// ==================================================================
+// SESIÓN GLOBAL: sin sesión solo se ven el Login y Contacto
+// ==================================================================
+const PESTANAS_PUBLICAS = ['operacion', 'contacto'];
+const SUPER_ADMIN_NOMBRE = 'ALEXIS GARCIA';
+
+function haySesion() {
+    return !!(usuarioActual && usuarioActual.nombre && usuarioActual.rol);
+}
+
+function esSuperAdminNombre(nombre) {
+    return normalizarNombre(nombre).includes(SUPER_ADMIN_NOMBRE);
+}
+
+// Super Admin = administrador principal (Alexis) con token del servidor
+function esSuperAdminActivo() {
+    return haySesion() && usuarioActual.rol === 'ADMIN' && esSuperAdminNombre(usuarioActual.nombre) && !!usuarioActual.token;
+}
+
+function escHtml(txt) {
+    return String(txt == null ? '' : txt).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function aplicarBloqueoSesion() {
+    const conSesion = haySesion();
+    document.body.classList.toggle('sin-sesion', !conSesion);
+    const btnOp = document.getElementById('btnTabOperacion');
+    if (btnOp) btnOp.textContent = conSesion ? ' Operación WIP' : ' Iniciar Sesión';
+    if (!conSesion) {
+        const activa = document.querySelector('.tab-content.active');
+        const idActiva = activa ? activa.id.replace('tab-', '') : '';
+        if (!PESTANAS_PUBLICAS.includes(idActiva)) cambiarPestana('operacion', btnOp);
+    }
+    renderizarEnLineaContacto();
+}
+
+// Una sesión recordada solo vale si el usuario sigue existiendo con el mismo rol.
+// Si el servidor mandó la lista de respaldo (sin BD) no se puede validar y se respeta.
+function sesionGuardadaVigente(u) {
+    if (!u || !u.nombre || !u.rol) return false;
+    if (!personalEsDeBD) return true;
+    const nombre = normalizarNombre(u.nombre);
+    return listaPersonalGlobal.some(p => normalizarNombre(p.nombre) === nombre && String(p.rol || '').toUpperCase() === String(u.rol).toUpperCase());
+}
+
+// Registra en la auditoría que se abrió la app con sesión recordada (requiere token)
+function reanudarSesionServidor() {
+    if (!usuarioActual.token) return;
+    fetch(`${API_URL}/api/sesion/reanudar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${usuarioActual.token}` },
+        body: JSON.stringify({ app_instalada: esAppInstalada() })
+    }).catch(() => {});
+}
+
+function aplicarVisibilidadSuperAdmin() {
+    const superAdmin = esSuperAdminActivo();
+    const btnAud = document.getElementById('btnTabAuditoria');
+    if (btnAud) btnAud.style.display = superAdmin ? 'block' : 'none';
+    const btnEditar = document.getElementById('btnEditarPersonalContacto');
+    if (btnEditar) btnEditar.style.display = superAdmin ? 'inline-block' : 'none';
+    if (!superAdmin) {
+        _listaAuditoria = [];
+        const tbody = document.getElementById('tablaAuditoriaBody');
+        if (tbody) tbody.innerHTML = '<tr><td colspan="6" style="text-align: center;">Sin registros cargados.</td></tr>';
+        const resumen = document.getElementById('resumenAuditoria');
+        if (resumen) resumen.innerHTML = '';
+        const tab = document.getElementById('tab-auditoria');
+        if (tab && tab.classList.contains('active')) cambiarPestana('operacion', document.getElementById('btnTabOperacion'));
+    }
+}
+
+// Peticiones que exigen el token de sesión (Super Admin)
+async function fetchConSesion(ruta, opciones = {}) {
+    if (!usuarioActual.token) throw new Error('Cierra sesión y vuelve a entrar para continuar.');
+    const res = await fetch(`${API_URL}${ruta}`, {
+        ...opciones,
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${usuarioActual.token}`, ...(opciones.headers || {}) }
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) throw new Error('Tu sesión expiró. Cierra sesión y vuelve a entrar.');
+    if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+    return data;
+}
+
+// ==================================================================
+// CONTACTO: PERSONAL EN LÍNEA (Super Admin primero)
+// ==================================================================
+function renderizarEnLineaContacto() {
+    const caja = document.getElementById('listaEnLineaContacto');
+    const chip = document.getElementById('kpiContactoOnline');
+    if (!caja) return;
+    if (!haySesion()) {
+        caja.innerHTML = '<div class="en-linea-vacio">Inicia sesión para ver quién está en línea.</div>';
+        if (chip) chip.style.display = 'none';
+        return;
+    }
+    const vistos = new Set();
+    const lista = _listaOnline.filter(p => {
+        const n = normalizarNombre(p.nombre);
+        if (!n || vistos.has(n)) return false;
+        vistos.add(n);
+        return true;
+    }).sort((a, b) => {
+        const sa = esSuperAdminNombre(a.nombre) ? 0 : 1;
+        const sb = esSuperAdminNombre(b.nombre) ? 0 : 1;
+        if (sa !== sb) return sa - sb;
+        return normalizarNombre(a.nombre).localeCompare(normalizarNombre(b.nombre), 'es');
+    });
+    if (chip) { chip.style.display = ''; chip.textContent = `${lista.length} en línea`; }
+    if (!lista.length) {
+        caja.innerHTML = '<div class="en-linea-vacio">No hay nadie más en línea en este momento.</div>';
+        return;
+    }
+    caja.innerHTML = lista.map(p => {
+        const sup = esSuperAdminNombre(p.nombre);
+        const rol = sup ? 'Super Admin' : (String(p.rol || '').toUpperCase() === 'PRODUCCION' ? 'Producción' : String(p.rol || 'Operador'));
+        return `<div class="en-linea-item${sup ? ' super' : ''}">
+            <span class="dot-online" title="En línea"></span>
+            <div style="min-width: 0;">
+                <div class="en-linea-nombre">${escHtml(normalizarNombre(p.nombre))}</div>
+                <div class="en-linea-rol${sup ? ' super' : ''}">${escHtml(rol)}</div>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+// ==================================================================
+// EDITAR NOMBRE Y PIN DESDE CONTACTO (SOLO SUPER ADMIN)
+// ==================================================================
+function personalOrdenadoPorId() {
+    return [...listaPersonalGlobal].sort((a, b) => (Number(a.id_operador || a.id) || 0) - (Number(b.id_operador || b.id) || 0));
+}
+
+async function abrirModalEditarPersonal() {
+    if (!esSuperAdminActivo()) return;
+    await cargarPersonalBD();
+    const select = document.getElementById('editarPersonalSelect');
+    const lista = personalOrdenadoPorId();
+    select.innerHTML = lista.map((p, i) => `<option value="${Number(p.id_operador || p.id)}">${i + 1}. ${escHtml(p.nombre)} (${escHtml(p.rol)})</option>`).join('');
+    document.getElementById('statusEditarPersonal').textContent = '';
+    seleccionarPersonalEditar();
+    document.getElementById('modalEditarPersonal').style.display = 'flex';
+}
+
+function cerrarModalEditarPersonal(e) {
+    if (e && e.target && e.target.id !== 'modalEditarPersonal') return;
+    const modal = document.getElementById('modalEditarPersonal');
+    if (modal) modal.style.display = 'none';
+    const pin = document.getElementById('editarPersonalPin');
+    if (pin) pin.value = '';
+}
+
+function seleccionarPersonalEditar() {
+    const id = Number(document.getElementById('editarPersonalSelect').value);
+    const p = listaPersonalGlobal.find(x => Number(x.id_operador || x.id) === id);
+    const inputNombre = document.getElementById('editarPersonalNombre');
+    inputNombre.value = p ? p.nombre : '';
+    const esSuper = p && esSuperAdminNombre(p.nombre);
+    inputNombre.readOnly = !!esSuper;
+    inputNombre.style.opacity = esSuper ? '0.6' : '1';
+    document.getElementById('avisoNombreSuperAdmin').style.display = esSuper ? 'block' : 'none';
+    document.getElementById('editarPersonalPin').value = '';
+    document.getElementById('statusEditarPersonal').textContent = '';
+}
+
+async function guardarEdicionPersonal(e) {
+    e.preventDefault();
+    if (!esSuperAdminActivo()) return;
+    const id = Number(document.getElementById('editarPersonalSelect').value);
+    const p = listaPersonalGlobal.find(x => Number(x.id_operador || x.id) === id);
+    const nombre = normalizarNombre(document.getElementById('editarPersonalNombre').value);
+    const pin = document.getElementById('editarPersonalPin').value.trim().toUpperCase();
+    const status = document.getElementById('statusEditarPersonal');
+    const cuerpo = {};
+    if (p && nombre && nombre !== normalizarNombre(p.nombre)) cuerpo.nombre = nombre;
+    if (pin) cuerpo.pin = pin;
+    if (!Object.keys(cuerpo).length) {
+        status.style.color = 'var(--text-muted)';
+        status.textContent = 'No hay cambios que guardar.';
+        return;
+    }
+    const btn = document.getElementById('btnGuardarEdicionPersonal');
+    btn.disabled = true;
+    status.style.color = 'var(--kpa-cyan)';
+    status.textContent = 'Guardando';
+    try {
+        await fetchConSesion(`/api/personal/${id}`, { method: 'PUT', body: JSON.stringify(cuerpo) });
+        status.style.color = 'var(--kpa-green)';
+        status.textContent = cuerpo.pin ? 'Cambios guardados. Comparte el nuevo PIN con la persona.' : 'Cambios guardados.';
+        document.getElementById('editarPersonalPin').value = '';
+        await cargarPersonalBD();
+        filtrarPersonalPorRol();
+        const select = document.getElementById('editarPersonalSelect');
+        const lista = personalOrdenadoPorId();
+        select.innerHTML = lista.map((x, i) => `<option value="${Number(x.id_operador || x.id)}">${i + 1}. ${escHtml(x.nombre)} (${escHtml(x.rol)})</option>`).join('');
+        select.value = String(id);
+        cargarPersonalEnLinea();
+    } catch (err) {
+        status.style.color = 'var(--danger)';
+        status.textContent = err.message;
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+// ==================================================================
+// AUDITORÍA DE ACCESO (SOLO SUPER ADMIN)
+// ==================================================================
+let _listaAuditoria = [];
+
+function fechaHoraMexico(iso) {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return { dia: String(iso || ''), hora: '' };
+    const zona = { timeZone: 'America/Mexico_City' };
+    return {
+        dia: d.toLocaleDateString('es-MX', { ...zona, year: 'numeric', month: '2-digit', day: '2-digit' }),
+        hora: d.toLocaleTimeString('es-MX', { ...zona, hour: '2-digit', minute: '2-digit', hour12: true })
+    };
+}
+
+async function cargarAuditoria() {
+    const tbody = document.getElementById('tablaAuditoriaBody');
+    if (!tbody || !esSuperAdminActivo()) return;
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align: center;">Cargando registros</td></tr>';
+    try {
+        const lista = await fetchConSesion('/api/auditoria/accesos?limite=500');
+        if (!esSuperAdminActivo()) return;
+        _listaAuditoria = Array.isArray(lista) ? lista : [];
+        renderizarAuditoria();
+    } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--danger);">${escHtml(err.message)}</td></tr>`;
+    }
+}
+
+function renderizarAuditoria() {
+    const tbody = document.getElementById('tablaAuditoriaBody');
+    const resumen = document.getElementById('resumenAuditoria');
+    if (!tbody) return;
+    const texto = (document.getElementById('filtroAuditoria').value || '').toUpperCase().trim();
+    const tipo = document.getElementById('filtroAuditoriaTipo').value;
+    const filas = _listaAuditoria.filter(r => {
+        if (tipo && r.tipo !== tipo) return false;
+        if (!texto) return true;
+        return [r.nombre, r.rol, r.dispositivo, r.navegador, r.ip, r.modo].join(' ').toUpperCase().includes(texto);
+    });
+
+    if (resumen) {
+        const conteo = {};
+        filas.forEach(r => { const k = r.dispositivo || 'Desconocido'; conteo[k] = (conteo[k] || 0) + 1; });
+        const usuarios = new Set(filas.map(r => r.nombre)).size;
+        resumen.innerHTML = filas.length
+            ? [`<span>${filas.length} registros</span>`, `<span>${usuarios} usuarios</span>`]
+                .concat(Object.entries(conteo).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<span>${escHtml(k)}: ${v}</span>`)).join('')
+            : '';
+    }
+
+    if (!filas.length) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align: center;">${_listaAuditoria.length ? 'Ningún registro coincide con la búsqueda.' : 'Todavía no hay accesos registrados.'}</td></tr>`;
+        return;
+    }
+    tbody.innerHTML = filas.map((r, i) => {
+        const f = fechaHoraMexico(r.fecha);
+        const clase = r.tipo === 'PIN INCORRECTO' ? 'error' : (r.tipo === 'SESION RECORDADA' ? 'recordada' : 'ok');
+        const evento = r.tipo === 'PIN INCORRECTO' ? 'PIN incorrecto' : (r.tipo === 'SESION RECORDADA' ? 'Sesión recordada' : 'Inicio de sesión');
+        return `<tr>
+            <td>${i + 1}</td>
+            <td><span style="white-space: nowrap;">${escHtml(f.dia)}</span><span class="ua">${escHtml(f.hora)}</span></td>
+            <td><strong>${escHtml(r.nombre)}</strong><span class="ua">${escHtml(r.rol || '')}</span></td>
+            <td><span class="evento ${clase}">${evento}</span></td>
+            <td><strong>${escHtml(r.dispositivo || 'Desconocido')}</strong> · ${escHtml(r.navegador || 'Otro')}<span class="ua">${escHtml(r.modo || '')}${r.user_agent ? ` · ${escHtml(r.user_agent)}` : ''}</span></td>
+            <td style="font-family: monospace;">${escHtml(r.ip || 'N/D')}</td>
+        </tr>`;
+    }).join('');
 }
                     function verificarProcedenciaOrigen() {
             const procedencia = document.getElementById('origenProcedencia').value;
@@ -3030,10 +3453,19 @@ async function cargarPersonalEnLinea() {
     document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
     document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
     
-    // Planeación (Forecast) es confidencial: solo ADMIN
-    if ((pestana === 'planeacion' || pestana === 'catalogo') && usuarioActual.rol !== 'ADMIN') {
+    // Sin sesión solo existen el Login (pestaña Operación) y Contacto
+    if (!haySesion() && !PESTANAS_PUBLICAS.includes(pestana)) {
         pestana = 'operacion';
-        elemento = document.querySelector('.nav-tabs .tab-btn');
+        elemento = document.getElementById('btnTabOperacion');
+    }
+    // Planeación (Forecast), Catálogo y Personal son solo ADMIN; Auditoría solo Super Admin
+    if ((pestana === 'planeacion' || pestana === 'catalogo' || pestana === 'personal') && usuarioActual.rol !== 'ADMIN') {
+        pestana = 'operacion';
+        elemento = document.getElementById('btnTabOperacion');
+    }
+    if (pestana === 'auditoria' && !esSuperAdminActivo()) {
+        pestana = 'operacion';
+        elemento = document.getElementById('btnTabOperacion');
     }
 
     const tabTarget = document.getElementById(`tab-${pestana}`);
@@ -3047,6 +3479,8 @@ async function cargarPersonalEnLinea() {
     if (pestana === 'catalogo') cargarCatalogo();
     if (pestana === 'lote6') cargarLote6();
     if (pestana === 'piso') cargarPiso();
+    if (pestana === 'auditoria') cargarAuditoria();
+    if (pestana === 'contacto') { renderizarEnLineaContacto(); if (haySesion()) cargarPersonalEnLinea(); }
 
     window.scrollTo(0, 0);
 
@@ -3063,20 +3497,6 @@ async function cargarPersonalEnLinea() {
             });
         }
 
-       function accesoRapidoAdmin() {
-            usuarioActual = { rol: 'ADMIN', nombre: 'ALEXIS GARCIA', turno: '1er Turno (07:00 - 15:00)' };
-            document.getElementById('lblUsuarioActivo').textContent = `${usuarioActual.nombre} (ADMIN)`;
-            document.getElementById('lblInfoOperador').textContent = `${usuarioActual.nombre} [ADMIN] - ${usuarioActual.turno}`;
-            document.getElementById('stepIdentificacion').style.display = 'none';
-            document.getElementById('stepOperacion').style.display = 'block';
-
-            // MOSTRAR PESTAÑA PERSONAL SOLO PARA ADMIN
-            document.getElementById('btnTabPersonal').style.display = 'block';
-            document.getElementById('contenidoPersonalAdmin').style.display = 'block';
-            document.getElementById('mensajeAccesoDenegado').style.display = 'none';
-
-             iniciarHeartbeat();
-        }
 
         function evitarEnterEnvio(event) {
             if (event.key === 'Enter') {
@@ -3881,16 +4301,20 @@ document.addEventListener('click', (e) => {
             if (sesionGuardada) {
                 try {
                     usuarioActual = JSON.parse(sesionGuardada);
+                    if (!sesionGuardadaVigente(usuarioActual)) throw new Error('Sesión guardada no vigente');
                     // Actualiza turno al actual del día
                     usuarioActual.turno = detectarTurnoActual();
                     aplicarSesionEnPantalla();
+                    reanudarSesionServidor();
                     // Con sesión recordada el primer onload corre sin usuario,
                     // así que el latido y los puntos verdes se arrancan aquí
                     iniciarHeartbeat();
                 } catch (e) {
                     localStorage.removeItem('kpa_usuario_activo');
+                    usuarioActual = { rol: '', nombre: '', turno: '' };
                 }
             }
+            aplicarBloqueoSesion();
         };
 
         function aplicarSesionEnPantalla() {
@@ -3899,12 +4323,15 @@ document.addEventListener('click', (e) => {
             document.getElementById('stepIdentificacion').style.display = 'none';
             document.getElementById('stepOperacion').style.display = 'block';
 
-            if (usuarioActual.rol === 'ADMIN') {
-        document.getElementById('btnTabPersonal').style.display = 'block';
-    } else {
-        document.getElementById('btnTabPersonal').style.display = 'none';
-    }
+            // Personal & Accesos: al volver a entrar como ADMIN la tarjeta debe mostrarse otra vez
+            // (cerrarSesion la oculta; antes se quedaba oculta y la pestaña se veía negra)
+            const esAdmin = usuarioActual.rol === 'ADMIN';
+            document.getElementById('btnTabPersonal').style.display = esAdmin ? 'block' : 'none';
+            document.getElementById('contenidoPersonalAdmin').style.display = esAdmin ? 'block' : 'none';
+            renderizarTablaPersonal();
             aplicarVisibilidadForecast();
+            aplicarVisibilidadSuperAdmin();
+            aplicarBloqueoSesion();
         }
 
         function continuarAlSistema(e) {
@@ -3960,9 +4387,9 @@ document.addEventListener('click', (e) => {
             aplicarSesionEnPantalla();
                 iniciarHeartbeat();
 
-            // Solo ADMIN: token firmado por el servidor para el módulo de Forecast.
-            // No bloquea el login; si falla, el Forecast pide volver a iniciar sesión.
-            if (rol === 'ADMIN') obtenerTokenAdmin(nombre, passwordIngresada, recordar);
+            // Token firmado por el servidor (todos los roles). Registra el acceso en la auditoría
+            // y es el que usa el Forecast (ADMIN). No bloquea el login: si falla, el resto sigue igual.
+            obtenerTokenSesion(nombre, passwordIngresada, recordar);
         }
 
         // ==================================================================
@@ -4016,17 +4443,23 @@ document.addEventListener('click', (e) => {
             if ((tab && tab.classList.contains('active')) || (tabCat && tabCat.classList.contains('active'))) cambiarPestana('operacion', document.querySelector('.nav-tabs .tab-btn'));
         }
 
-        async function obtenerTokenAdmin(nombre, pin, recordar) {
+        function esAppInstalada() {
+            return !!((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone);
+        }
+
+        async function obtenerTokenSesion(nombre, pin, recordar) {
             try {
                 const res = await fetch(`${API_URL}/api/sesion`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ nombre, pin })
+                    body: JSON.stringify({ nombre, pin, app_instalada: esAppInstalada() })
                 });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok || !data.token || usuarioActual.nombre !== nombre) return;
                 usuarioActual.token = data.token;
                 if (recordar) localStorage.setItem('kpa_usuario_activo', JSON.stringify(usuarioActual));
+                aplicarVisibilidadSuperAdmin();
+                if (usuarioActual.rol !== 'ADMIN') return;
                 const tabUbicar = document.getElementById('tab-ubicar');
                 if (tabUbicar && tabUbicar.classList.contains('active')) actualizarTarjetaForecast();
                 const tabPlan = document.getElementById('tab-planeacion');
@@ -4434,8 +4867,12 @@ document.addEventListener('click', (e) => {
 
             document.getElementById('btnTabPersonal').style.display = 'none';
             document.getElementById('contenidoPersonalAdmin').style.display = 'none';
-            const avisoDenegado = document.getElementById('mensajeAccesoDenegado');
-            if (avisoDenegado) avisoDenegado.style.display = 'block';
+            renderizarTablaPersonal(); // Vuelve a ocultar los PIN en la tabla
+            _setOnline = new Set();
+            _listaOnline = [];
+            aplicarVisibilidadSuperAdmin();
+            cerrarModalEditarPersonal();
+            aplicarBloqueoSesion();
 
             // Actualiza turno al reloj actual
             const selectTurno = document.getElementById('turnoFijo');
@@ -4517,7 +4954,9 @@ document.addEventListener('click', (e) => {
             // Solo ALEXIS GARCIA tiene permiso de ver las contraseñas reales
             const soyAlexis = usuarioActual.nombre.toUpperCase().includes('ALEXIS GARCIA');
 
-            listaPersonalGlobal.forEach(p => {
+            // Ordenada por ID y numerada del 1 al N (los saltos son de usuarios eliminados);
+            // el ID real de la base de datos queda en el tooltip
+            personalOrdenadoPorId().forEach((p, i) => {
                                 const apellido = p.nombre.trim().split(' ').pop();
                 // Forzamos a que si existe un PIN en la BD, se muestre ese. Si no, el apellido.
                 const pinReal = (p.pin && p.pin.trim() !== '') ? p.pin : apellido;
@@ -4535,7 +4974,7 @@ document.addEventListener('click', (e) => {
 
                     tbody.innerHTML += `
                         <tr data-nombre="${normalizarNombre(p.nombre)}">
-                            <td>#${p.id_operador || p.id || 'BD'}</td>
+                            <td title="ID en base de datos: ${p.id_operador || p.id || 'N/D'}"><strong>${i + 1}</strong></td>
                             <td><span style="color: ${p.rol === 'ADMIN' ? 'var(--warning)' : 'var(--kpa-cyan)'}; font-weight: bold;">${p.rol}</span></td>
                             <td>
                                 <span class="dot-online" style="display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--text-muted); margin-right:8px; vertical-align:middle;"></span>
