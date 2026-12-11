@@ -917,6 +917,7 @@ body { min-height: 100dvh; }
         <button class="tab-btn" onclick="cambiarPestana('piso', this)">  Piso Temporal</button>
         <button id="btnTabPersonal" class="tab-btn" onclick="cambiarPestana('personal', this)" style="display: none;"> Personal & Accesos</button>
         <button id="btnTabPlaneacion" class="tab-btn" onclick="cambiarPestana('planeacion', this)" style="display: none;"> Planeación</button>
+        <button id="btnTabCatalogo" class="tab-btn" onclick="cambiarPestana('catalogo', this)" style="display: none;"> Catálogo (Admin)</button>
         <button class="tab-btn" onclick="cambiarPestana('contacto', this)"> Contacto</button>
     </div>
 
@@ -1636,17 +1637,6 @@ body { min-height: 100dvh; }
                     <span>Planeación · Forecast de Clientes</span>
                     <span style="font-size: 11px; color: var(--kpa-green); background: rgba(16, 185, 129, 0.15); padding: 4px 10px; border-radius: 20px;">Confidencial · Solo Admin</span>
                 </h2>
-                <!-- RECETAS: MASTER INGENIERÍA DE PROYECTOS (hoja EMPAQUE) -->
-                <div style="margin-bottom: 22px; padding: 14px 16px; border: 1px dashed var(--border-color); border-radius: 12px;">
-                    <div style="font-weight: 800; font-size: 13px; margin-bottom: 6px;">Recetas de proyectos (Master Ingeniería)</div>
-                    <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">Sube el Excel "MASTER INGENIERÍA DE PROYECTOS". Se lee la hoja EMPAQUE: REFERENCIA, COMPONENTE y BOM PZAS (piezas por contenedor). Reemplaza las recetas anteriores. <span id="resumenRecetas"></span></div>
-                    <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
-                        <input type="file" id="archivoRecetas" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="flex: 1; min-width: 220px;">
-                        <button type="button" id="btnImportarRecetas" onclick="importarRecetas()" style="padding: 12px 18px; border-radius: 10px; font-weight: 800; background: var(--kpa-blue); color: #fff; border: none; cursor: pointer;">Importar recetas</button>
-                    </div>
-                    <div id="statusRecetas" style="margin-top: 10px; font-size: 13px; font-weight: 700;"></div>
-                </div>
-
                 <form id="formForecast" onsubmit="guardarForecast(event)" style="margin-bottom: 25px; border-bottom: 1px solid var(--border-color); padding-bottom: 20px;">
                     <input type="hidden" id="forecastIdEdicion" value="">
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 15px;">
@@ -1720,6 +1710,45 @@ body { min-height: 100dvh; }
                             <tr><td colspan="8" style="text-align: center;">Cargando forecast</td></tr>
                         </tbody>
                     </table>
+                </div>
+            </div>
+        </div>
+
+       <!-- PESTAÑA CATÁLOGO (SOLO ADMIN): MASTER INGENIERÍA DE PROYECTOS (hoja EMPAQUE) -->
+        <div id="tab-catalogo" class="tab-content">
+            <div class="card">
+                <h2>
+                    <span>Catálogo · Master Ingeniería</span>
+                    <span style="font-size: 11px; color: var(--kpa-green); background: rgba(16, 185, 129, 0.15); padding: 4px 10px; border-radius: 20px;">Solo Admin</span>
+                </h2>
+                <div style="margin-bottom: 22px; padding: 14px 16px; border: 1px dashed var(--border-color); border-radius: 12px;">
+                    <div style="font-weight: 800; font-size: 13px; margin-bottom: 6px;">Recetas de proyectos (Master Ingeniería)</div>
+                    <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">Sube el Excel "MASTER INGENIERÍA DE PROYECTOS". Se lee la hoja EMPAQUE: REFERENCIA, COMPONENTE y BOM PZAS (piezas por contenedor). Reemplaza las recetas anteriores. <span id="resumenRecetas"></span></div>
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+                        <input type="file" id="archivoRecetas" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="flex: 1; min-width: 220px;">
+                        <button type="button" id="btnImportarRecetas" onclick="importarRecetas()" style="padding: 12px 18px; border-radius: 10px; font-weight: 800; background: var(--kpa-blue); color: #fff; border: none; cursor: pointer;">Importar recetas</button>
+                    </div>
+                    <div id="statusRecetas" style="margin-top: 12px; font-size: 13px; font-weight: 700; display: none; padding: 12px 14px; border-radius: 10px;"></div>
+
+                    <div style="margin-top: 18px;">
+                        <div id="ultimaImportacion" style="font-size: 13px; font-weight: 800; margin-bottom: 8px;"></div>
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Fecha y hora</th>
+                                        <th>Archivo</th>
+                                        <th>Importó</th>
+                                        <th>Proyectos</th>
+                                        <th>Componentes</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tablaHistorialImportaciones">
+                                    <tr><td colspan="5" style="text-align: center;">Sin importaciones registradas.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -2988,7 +3017,7 @@ async function cargarPersonalEnLinea() {
     document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
     
     // Planeación (Forecast) es confidencial: solo ADMIN
-    if (pestana === 'planeacion' && usuarioActual.rol !== 'ADMIN') {
+    if ((pestana === 'planeacion' || pestana === 'catalogo') && usuarioActual.rol !== 'ADMIN') {
         pestana = 'operacion';
         elemento = document.querySelector('.nav-tabs .tab-btn');
     }
@@ -3001,6 +3030,7 @@ async function cargarPersonalEnLinea() {
     if (pestana === 'personal') cargarPersonalBD().then(cargarPersonalEnLinea);
     if (pestana === 'ubicar') { cargarInventarioCompleto(); actualizarTarjetaForecast(); }
     if (pestana === 'planeacion') cargarForecast();
+    if (pestana === 'catalogo') cargarCatalogo();
     if (pestana === 'lote6') cargarLote6();
     if (pestana === 'piso') cargarPiso();
 
@@ -3931,24 +3961,30 @@ document.addEventListener('click', (e) => {
         // Muestra/oculta la pestaña y limpia datos confidenciales al cambiar de usuario
         function aplicarVisibilidadForecast() {
             const btn = document.getElementById('btnTabPlaneacion');
+            const btnCat = document.getElementById('btnTabCatalogo');
             const tarjeta = document.getElementById('tarjetaForecastActivo');
             if (esAdminActivo()) {
                 if (btn) btn.style.display = 'block';
+                if (btnCat) btnCat.style.display = 'block';
                 return;
             }
             if (btn) btn.style.display = 'none';
+            if (btnCat) btnCat.style.display = 'none';
             listaForecastGlobal = [];
             if (tarjeta) tarjeta.style.display = 'none';
             const lista = document.getElementById('listaForecastActivo');
             if (lista) lista.innerHTML = '';
             const tbody = document.getElementById('tablaForecastBody');
             if (tbody) tbody.innerHTML = '';
-            ['alertasForecastInventario', 'alertasRequerimiento', 'desgloseRequerimiento', 'previewRequerimiento', 'statusRecetas', 'resumenRecetas'].forEach(id => {
+            ['alertasForecastInventario', 'alertasRequerimiento', 'desgloseRequerimiento', 'previewRequerimiento', 'statusRecetas', 'resumenRecetas', 'ultimaImportacion', 'tablaHistorialImportaciones'].forEach(id => {
                 const el = document.getElementById(id);
                 if (el) el.innerHTML = '';
             });
+            const status = document.getElementById('statusRecetas');
+            if (status) status.style.display = 'none';
             const tab = document.getElementById('tab-planeacion');
-            if (tab && tab.classList.contains('active')) cambiarPestana('operacion', document.querySelector('.nav-tabs .tab-btn'));
+            const tabCat = document.getElementById('tab-catalogo');
+            if ((tab && tab.classList.contains('active')) || (tabCat && tabCat.classList.contains('active'))) cambiarPestana('operacion', document.querySelector('.nav-tabs .tab-btn'));
         }
 
         async function obtenerTokenAdmin(nombre, pin, recordar) {
@@ -3966,6 +4002,8 @@ document.addEventListener('click', (e) => {
                 if (tabUbicar && tabUbicar.classList.contains('active')) actualizarTarjetaForecast();
                 const tabPlan = document.getElementById('tab-planeacion');
                 if (tabPlan && tabPlan.classList.contains('active')) cargarForecast();
+                const tabCat = document.getElementById('tab-catalogo');
+                if (tabCat && tabCat.classList.contains('active')) cargarCatalogo();
             } catch (e) {
                 console.warn('No se pudo obtener la sesión de administrador:', e.message);
             }
@@ -4098,26 +4136,110 @@ document.addEventListener('click', (e) => {
             } catch (_) { el.textContent = ''; }
         }
 
-        async function importarRecetas() {
+        // ==================================================================
+        // CATÁLOGO (SOLO ADMIN): importación del Master Ingeniería
+        // ==================================================================
+        function cargarCatalogo() {
+            cargarResumenRecetas();
+            cargarHistorialImportaciones();
+        }
+
+        function mostrarStatusRecetas(tipo, html) {
             const status = document.getElementById('statusRecetas');
+            if (!status) return;
+            const estilos = {
+                ok: ['rgba(16, 185, 129, 0.12)', 'var(--kpa-green)'],
+                error: ['rgba(248, 113, 113, 0.12)', '#f87171'],
+                info: ['transparent', 'var(--text-muted)']
+            }[tipo] || ['transparent', 'inherit'];
+            status.style.display = 'block';
+            status.style.background = estilos[0];
+            status.style.color = estilos[1];
+            status.style.border = tipo === 'info' ? 'none' : `1px solid ${estilos[1]}`;
+            status.innerHTML = html;
+        }
+
+        function listaFilasConProblema(filas, total) {
+            if (!filas || !filas.length) return '';
+            const items = filas.slice(0, 10).map(m => `<li>${escaparHtmlForecast(m)}</li>`).join('');
+            const resto = total > 10 ? `<li>Y ${total - 10} filas más.</li>` : '';
+            return `<ul style="margin: 8px 0 0 18px; padding: 0; font-weight: 600; font-size: 12px;">${items}${resto}</ul>`;
+        }
+
+        function formatearFechaHoraImportacion(txt) {
+            const m = String(txt || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);
+            if (!m) return { fecha: String(txt || ''), hora: '' };
+            return { fecha: `${m[3]}/${m[2]}/${m[1]}`, hora: m[4] ? `${m[4]}:${m[5]}` : '' };
+        }
+
+        async function cargarHistorialImportaciones() {
+            const lbl = document.getElementById('ultimaImportacion');
+            const tbody = document.getElementById('tablaHistorialImportaciones');
+            if (!lbl || !tbody || !esAdminActivo()) return;
+            try {
+                const lista = await fetchForecast('/api/catalogo/historial?limite=10');
+                if (!esAdminActivo()) return;
+                if (!lista.length) {
+                    lbl.textContent = 'Última actualización: sin importaciones registradas.';
+                    tbody.innerHTML = '<tr><td colspan="5" style="text-align: center;">Sin importaciones registradas.</td></tr>';
+                    return;
+                }
+                const ult = formatearFechaHoraImportacion(lista[0].fecha_hora);
+                lbl.textContent = `Última actualización: ${ult.fecha} por ${lista[0].usuario_que_importo}`;
+                tbody.innerHTML = lista.map(h => {
+                    const f = formatearFechaHoraImportacion(h.fecha_hora);
+                    return `
+                    <tr>
+                        <td>${escaparHtmlForecast(f.fecha)} ${escaparHtmlForecast(f.hora)}</td>
+                        <td>${escaparHtmlForecast(h.nombre_archivo)}</td>
+                        <td>${escaparHtmlForecast(h.usuario_que_importo)}</td>
+                        <td>${Number(h.cantidad_proyectos).toLocaleString('es-MX')}</td>
+                        <td>${Number(h.cantidad_componentes).toLocaleString('es-MX')}</td>
+                    </tr>`;
+                }).join('');
+            } catch (e) {
+                lbl.textContent = '';
+                const msg = e.message === 'Failed to fetch' ? 'No hay conexión con el servidor.' : e.message;
+                tbody.innerHTML = `<tr><td colspan="5" style="text-align: center;">${escaparHtmlForecast(msg)}</td></tr>`;
+            }
+        }
+
+        async function importarRecetas() {
             const archivo = document.getElementById('archivoRecetas').files[0];
-            if (!esAdminActivo()) { status.textContent = 'Acceso restringido a administradores.'; return; }
-            if (!archivo) { status.style.color = '#f87171'; status.textContent = 'Selecciona el archivo Excel (.xlsx).'; return; }
+            if (!esAdminActivo()) { mostrarStatusRecetas('error', 'Acceso restringido a administradores.'); return; }
+            if (!archivo) { mostrarStatusRecetas('error', 'Selecciona el archivo Excel (.xlsx) del Master Ingeniería.'); return; }
+            if (!/\.xlsx$/i.test(archivo.name)) { mostrarStatusRecetas('error', 'El archivo debe ser un Excel con extensión .xlsx. Si es .xls o .csv, ábrelo en Excel y guárdalo como libro de Excel (.xlsx).'); return; }
             const btn = document.getElementById('btnImportarRecetas');
             btn.disabled = true;
-            status.style.color = 'var(--text-muted)';
-            status.textContent = 'Importando recetas';
+            mostrarStatusRecetas('info', 'Procesando Excel');
             try {
-                const r = await fetchForecast('/api/catalogo/importar', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: archivo });
-                status.style.color = 'var(--kpa-green)';
-                status.textContent = `Listo: ${r.proyectos} proyectos y ${r.componentes} componentes importados.` + (r.total_omitidas ? ` Se omitieron ${r.total_omitidas} filas sin referencia, componente o cantidad.` : '');
+                if (!usuarioActual.token) throw new Error('Cierra sesión y vuelve a entrar como administrador para importar el catálogo.');
+                const res = await fetch(`${API_URL}/api/catalogo/importar`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/octet-stream',
+                        'Authorization': `Bearer ${usuarioActual.token}`,
+                        'X-Nombre-Archivo': encodeURIComponent(archivo.name)
+                    },
+                    body: archivo
+                });
+                const r = await res.json().catch(() => ({}));
+                if (res.status === 401) throw new Error('Tu sesión de administrador expiró. Cierra sesión y vuelve a entrar.');
+                if (res.status === 413) throw new Error('El archivo es demasiado grande (máximo 15 MB).');
+                if (!res.ok) {
+                    mostrarStatusRecetas('error', escaparHtmlForecast(r.error || 'No se pudo procesar el Excel. Intenta de nuevo.') + listaFilasConProblema(r.omitidas, r.total_omitidas));
+                    return;
+                }
+                const fmt = (n) => Number(n || 0).toLocaleString('es-MX');
+                let html = `Excel procesado: ${fmt(r.proyectos)} proyectos actualizados y ${fmt(r.componentes)} componentes en la base de datos.`;
+                if (r.total_omitidas) {
+                    html += `<div style="margin-top: 8px; color: var(--warning);">Se omitieron ${fmt(r.total_omitidas)} filas con datos incompletos. Corrígelas en el Master y vuelve a importar:</div>` + listaFilasConProblema(r.omitidas, r.total_omitidas);
+                }
+                mostrarStatusRecetas('ok', html);
                 document.getElementById('archivoRecetas').value = '';
-                cargarResumenRecetas();
-                cargarRequerimientos();
-                vistaPreviaRequerimiento();
+                cargarCatalogo();
             } catch (e) {
-                status.style.color = '#f87171';
-                status.textContent = e.message;
+                mostrarStatusRecetas('error', escaparHtmlForecast(e.message === 'Failed to fetch' ? 'No hay conexión con el servidor. Revisa la red e intenta de nuevo.' : e.message));
             } finally {
                 btn.disabled = false;
             }
@@ -4125,7 +4247,6 @@ document.addEventListener('click', (e) => {
 
         async function cargarForecast() {
             cargarRequerimientos();
-            cargarResumenRecetas();
             const tbody = document.getElementById('tablaForecastBody');
             if (!tbody || !esAdminActivo()) return;
             tbody.innerHTML = '<tr><td colspan="8" style="text-align: center;">Cargando forecast</td></tr>';
