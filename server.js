@@ -73,6 +73,123 @@ db.getConnection((err, connection) => {
         connection.release();
     }
 });
+// ======================================================================
+// SESIÓN Y PERMISOS (token firmado por el servidor)
+// ======================================================================
+// El login valida el PIN aquí (POST /api/sesion) y regresa un token firmado (HMAC) con el nombre
+// y el rol de la BD. Todas las rutas que leen o cambian datos exigen ese token y vuelven a confirmar
+// en la BD que la persona siga existiendo con un rol permitido (con un caché corto de 20 s).
+const crypto = require('crypto');
+if (!process.env.SESSION_SECRET) {
+    console.warn(' [KPA Seguridad]: SESSION_SECRET no está configurada. Se usa una clave derivada; configúrala en Render para producción.');
+}
+const SECRETO_SESION = process.env.SESSION_SECRET
+    || (process.env.DB_PASSWORD ? crypto.createHash('sha256').update('kpa-sesion:' + process.env.DB_PASSWORD).digest('hex') : null)
+    || crypto.randomBytes(32).toString('hex');
+const DURACION_TOKEN_MS = 30 * 24 * 60 * 60 * 1000; // 30 días (sesión recordada en el celular)
+
+// Normaliza nombres: mayúsculas, sin espacios al inicio/fin y sin espacios dobles
+const normalizarNombre = (n) => String(n || '').toUpperCase().replace(/\s+/g, ' ').trim();
+
+const firmarToken = (datos) => {
+    const cuerpo = Buffer.from(JSON.stringify(datos)).toString('base64url');
+    const firma = crypto.createHmac('sha256', SECRETO_SESION).update(cuerpo).digest('base64url');
+    return `${cuerpo}.${firma}`;
+};
+
+const leerToken = (token) => {
+    if (!token || typeof token !== 'string' || token.indexOf('.') < 0) return null;
+    const [cuerpo, firma] = token.split('.');
+    const esperada = crypto.createHmac('sha256', SECRETO_SESION).update(cuerpo).digest('base64url');
+    const a = Buffer.from(String(firma || ''));
+    const b = Buffer.from(esperada);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    try {
+        const datos = JSON.parse(Buffer.from(cuerpo, 'base64url').toString('utf8'));
+        if (!datos || !datos.exp || Date.now() > datos.exp) return null;
+        return datos;
+    } catch { return null; }
+};
+
+const tokenDeSolicitud = (req) => {
+    const auth = req.get('Authorization') || '';
+    return leerToken(auth.startsWith('Bearer ') ? auth.slice(7).trim() : '');
+};
+
+const buscarOperadorPorNombre = (nombre, cb) => {
+    db.query("SELECT * FROM operadores WHERE UPPER(TRIM(nombre)) = ? LIMIT 1", [nombre], (err, filas) => {
+        if (err) return cb(err, null);
+        cb(null, filas && filas[0] ? filas[0] : null);
+    });
+};
+
+// Caché corto del rol vigente para no consultar la BD en cada latido (heartbeat) o lectura.
+// Se limpia al dar de alta, editar o borrar personal.
+const DURACION_CACHE_ROL_MS = 20 * 1000;
+const cacheRoles = new Map(); // nombre -> { op, vence }
+const invalidarCacheRoles = () => cacheRoles.clear();
+function operadorVigente(nombre, cb) {
+    const guardado = cacheRoles.get(nombre);
+    if (guardado && guardado.vence > Date.now()) return cb(null, guardado.op);
+    buscarOperadorPorNombre(nombre, (err, fila) => {
+        if (err) return cb(err);
+        const op = fila ? {
+            id: fila.id_operador || fila.id || null,
+            rol: String(fila.rol || fila.tipo || '').toUpperCase().trim()
+        } : null;
+        cacheRoles.set(nombre, { op, vence: Date.now() + DURACION_CACHE_ROL_MS });
+        if (cacheRoles.size > 300) cacheRoles.delete(cacheRoles.keys().next().value);
+        cb(null, op);
+    });
+}
+
+const ROLES_TODOS = ['ADMIN', 'LIDER', 'MONTACARGUISTA', 'PRODUCCION'];
+const ROLES_BITACORA = ['ADMIN', 'LIDER', 'MONTACARGUISTA'];
+const MSG_SESION_INVALIDA = 'Tu sesión expiró o no es válida. Vuelve a iniciar sesión.';
+
+// Middleware: token válido + rol permitido, confirmado contra la BD.
+// Deja en req: sesionNombre, sesionRol, sesionId (y adminNombre por compatibilidad).
+const exigirSesion = (rolesPermitidos, msgSinPermiso) => (req, res, next) => {
+    const datos = tokenDeSolicitud(req);
+    if (!datos) return res.status(401).json({ error: MSG_SESION_INVALIDA, sesion_invalida: true });
+    if (!rolesPermitidos.includes(datos.rol)) return res.status(403).json({ error: msgSinPermiso });
+    if (!db || !estaConectado) return res.status(503).json({ error: 'Sin conexión con la base de datos. Intenta de nuevo en un momento.' });
+    operadorVigente(datos.nombre, (err, op) => {
+        if (err) {
+            console.error(' [KPA Seguridad]: no se pudo validar la sesión:', err.message);
+            return res.status(500).json({ error: 'No se pudo validar tu sesión. Intenta de nuevo.' });
+        }
+        // Lo borraron o le cambiaron el rol: la sesión ya no vale
+        if (!op || op.rol !== datos.rol) return res.status(401).json({ error: MSG_SESION_INVALIDA, sesion_invalida: true });
+        if (!rolesPermitidos.includes(op.rol)) return res.status(403).json({ error: msgSinPermiso });
+        req.sesionNombre = datos.nombre;
+        req.sesionRol = op.rol;
+        req.sesionId = op.id;
+        req.adminNombre = datos.nombre;
+        next();
+    });
+};
+
+const conSesion = exigirSesion(ROLES_TODOS, 'Tu rol no tiene acceso a esta función.');
+const soloAdmin = exigirSesion(['ADMIN'], 'Acceso restringido a administradores.');
+const soloBitacora = exigirSesion(ROLES_BITACORA, 'Tu rol no tiene acceso a la bitácora.');
+
+// El Admin 1 es el administrador principal (Alexis). En la BD su rol es ADMIN como los demás:
+// se identifica por nombre (mismo criterio que el frontend) y además debe tener rol ADMIN vigente.
+// Se puede cambiar con la variable de entorno SUPER_ADMIN_NOMBRE.
+const SUPER_ADMIN_NOMBRE = normalizarNombre(process.env.SUPER_ADMIN_NOMBRE || 'ALEXIS GARCIA');
+const esSuperAdmin = (nombre) => !!SUPER_ADMIN_NOMBRE && normalizarNombre(nombre).includes(SUPER_ADMIN_NOMBRE);
+
+const soloSuperAdmin = (req, res, next) => {
+    soloAdmin(req, res, () => {
+        if (!esSuperAdmin(req.sesionNombre)) return res.status(403).json({ error: 'Acceso restringido al Admin 1 (administrador principal).' });
+        next();
+    });
+};
+
+// Quién hizo la acción, para avisos y registros: siempre el usuario del token
+const usuarioDeSesion = (req) => req.sesionNombre ? `${req.sesionNombre} (${req.sesionRol})` : 'NO IDENTIFICADO';
+
 // Agrega la columna 'pin' a operadores si no existe
 db.query("ALTER TABLE operadores ADD COLUMN pin VARCHAR(50)", (err) => {
     if (err && err.code !== 'ER_DUP_FIELDNAME') {
@@ -462,26 +579,7 @@ function reacomodarApilado(claveTarima, idOperador, operador, cb) {
 }
 
 // Endpoints de la API
-app.get('/api/proyecto/:query', (req, res) => {
-    const termino = req.params.query.toUpperCase();
-    const querySQL = "SELECT DISTINCT id_proyecto, nombre_producto FROM inventario_kpa WHERE id_proyecto LIKE ? OR nombre_producto LIKE ? LIMIT 15";
-
-    if (!estaConectado || !db) {
-        return res.json([{ id_proyecto: termino, nombre_producto: "MATERIAL WIP KPA" }]);
-    }
-
-    db.query(querySQL, [`%${termino}%`, `%${termino}%`], (err, resultados) => {
-        if (err || !resultados || resultados.length === 0) {
-            return res.json([{ id_proyecto: termino, nombre_producto: "MATERIAL WIP KPA" }]);
-        }
-        res.json(resultados);
-    });
-});
-
-
-
-
-app.get('/api/materiales', (req, res) => {
+app.get('/api/materiales', conSesion, (req, res) => {
     try {
         if (!estaConectado || !db) {
             console.error("Base de datos no conectada en /api/materiales");
@@ -522,25 +620,7 @@ app.get('/api/materiales', (req, res) => {
     }
 });
 
-function enviarRespuestaMateriales(filas, res) {
-    const listaActiva = filas.map(item => {
-        if (!item) return null;
-        return {
-            id: item.id,
-            proyecto: item.proyecto || item.codigo_material || item.material || 'GENERAL',
-            tipo_movimiento: item.tipo_movimiento || item.tipo || 'ENTRADA',
-            piezas: item.piezas !== undefined ? item.piezas : (item.cantidad || 0),
-            rack: item.rack && item.rack !== 'N/A' ? item.rack : (item.rack_destino || 'N/A'),
-            ubicacion_destino: item.ubicacion_destino || item.ubicacion || 'N/A',
-            personal: item.nombre_operador || item.personal || item.operador || 'OPERADOR',
-            fecha_hora: item.fecha_hora || item.fecha_proceso || 'Reciente',
-            fecha_proceso: item.fecha_proceso || item.fecha_hora || ''
-        };
-    }).filter(Boolean);
-
-    res.json(listaActiva);
-}
-app.get('/api/historial', (req, res) => {
+app.get('/api/historial', conSesion, (req, res) => {
     const sql = `SELECT * FROM movimientos ORDER BY fecha_hora DESC LIMIT 50`;
     if (!estaConectado || !db) return res.json([]);
     
@@ -573,13 +653,6 @@ const escaparHtml = (v) => String(v ?? '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const normalizarTipo = (t) => String(t || '').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
-
-// Quién hizo la acción: lo manda el navegador en el encabezado X-Usuario (texto informativo, no autenticado).
-const usuarioDeSolicitud = (req) => {
-    const crudo = req.get('X-Usuario');
-    if (!crudo) return 'NO IDENTIFICADO';
-    try { return decodeURIComponent(crudo).slice(0, 80) || 'NO IDENTIFICADO'; } catch { return 'NO IDENTIFICADO'; }
-};
 
 let avisoTelegramSinConfig = false;
 function enviarTelegram(texto) {
@@ -698,7 +771,8 @@ function buscarFilaPorId(tabla, colPrincipal, id, cb) {
 }
 
 // Registro de movimientos con sanitización limpia (Paso 1) y seguridad
-app.post('/api/movimientos', (req, res) => {
+const MSG_ERROR_MOVIMIENTO = 'No se pudo guardar el movimiento. Intenta de nuevo; si sigue fallando, avisa al administrador.';
+app.post('/api/movimientos', conSesion, (req, res) => {
     if (!db) {
         return res.status(500).json({ success: false, error: 'Base de datos no conectada' });
     }
@@ -887,8 +961,9 @@ app.post('/api/movimientos', (req, res) => {
             ubicacionDestinoVal = data.ubicacion_destino || 'N/A';
         }
 
-        const nombreOperadorVal = data.nombre_operador || data.operador || data.usuario || data.personal || 'OPERADOR GENERAL';
-        const idOperadorVal = data.id_operador || data.idOperador || 1;
+        // El operador es siempre el de la sesión (no se acepta otro nombre desde el navegador)
+        const nombreOperadorVal = req.sesionNombre;
+        const idOperadorVal = req.sesionId || data.id_operador || data.idOperador || 1;
         const idMaterialVal = data.id_material || data.idMaterial || null;
 
         let fechaProcesoVal = data.fecha_proceso;
@@ -1137,7 +1212,7 @@ app.post('/api/movimientos', (req, res) => {
                 return db.query(sqlMulti, [filasSalida], (err, resultado) => {
                     if (err) {
                         console.error("Error al registrar salida de tarima:", err.message);
-                        return res.status(500).json({ success: false, error: err.message });
+                        return res.status(500).json({ success: false, error: MSG_ERROR_MOVIMIENTO });
                     }
                     reacomodarSiSalida((reacomodo) => {
                         res.json({ success: true, id: resultado.insertId, renglones: filasSalida.length, reacomodo });
@@ -1149,7 +1224,7 @@ app.post('/api/movimientos', (req, res) => {
                 return db.query(sqlInsert, valoresInsert, (err, resultado) => {
                     if (err) {
                         console.error("Error al insertar en BD:", err.message);
-                        return res.status(500).json({ success: false, error: err.message });
+                        return res.status(500).json({ success: false, error: MSG_ERROR_MOVIMIENTO });
                     }
                     reacomodarSiSalida((reacomodo) => {
                         res.json({ success: true, id: resultado.insertId, reacomodo });
@@ -1160,15 +1235,15 @@ app.post('/api/movimientos', (req, res) => {
 
             // Tarima con componentes: movimiento + detalle en una sola transacción
             db.getConnection((errCon, con) => {
-                if (errCon) return res.status(500).json({ success: false, error: errCon.message });
+                if (errCon) { console.error("Error al guardar tarima:", errCon.message); return res.status(500).json({ success: false, error: MSG_ERROR_MOVIMIENTO }); }
                 const fallar = (err) => con.rollback(() => {
                     con.release();
                     console.error("Error al guardar tarima:", err.message);
-                    res.status(500).json({ success: false, error: err.message });
+                    res.status(500).json({ success: false, error: MSG_ERROR_MOVIMIENTO });
                 });
 
                 con.beginTransaction((errTx) => {
-                    if (errTx) { con.release(); return res.status(500).json({ success: false, error: errTx.message }); }
+                    if (errTx) { con.release(); console.error("Error al guardar tarima:", errTx.message); return res.status(500).json({ success: false, error: MSG_ERROR_MOVIMIENTO }); }
                     con.query(sqlInsert, valoresInsert, (errMov, resultado) => {
                         if (errMov) return fallar(errMov);
                         const idMov = resultado.insertId;
@@ -1256,14 +1331,20 @@ app.get('/api/personal', (req, res) => {
             return res.json(operadoresCompletos);
         }
         
+        // Los PIN solo viajan al Admin 1 (token válido y, en esta misma lista, rol ADMIN vigente).
+        // Al resto (incluida la pantalla de login) se le manda la lista sin PIN: el login se valida en el servidor.
+        const sesion = tokenDeSolicitud(req);
+        const verPines = !!sesion && sesion.rol === 'ADMIN' && esSuperAdmin(sesion.nombre) && filas.some(op =>
+            normalizarNombre(op.nombre || op.nombre_operador) === sesion.nombre && String(op.rol || op.tipo || '').toUpperCase().trim() === 'ADMIN');
+
         const operadoresMapeados = filas.map(op => ({
-    id_operador: op.id_operador || op.id || 1,
-    rol: (op.rol || op.tipo || 'MONTACARGUISTA').toUpperCase(),
-    nombre: (op.nombre || op.nombre_operador || 'OPERADOR').toUpperCase(),
-    turno: op.turno || 'MATUTINO',
-    pin: op.pin || op.password || '',
-    last_seen: op.last_seen || null
-}));
+            id_operador: op.id_operador || op.id || 1,
+            rol: (op.rol || op.tipo || 'MONTACARGUISTA').toUpperCase(),
+            nombre: (op.nombre || op.nombre_operador || 'OPERADOR').toUpperCase(),
+            turno: op.turno || 'MATUTINO',
+            ...(verPines ? { pin: op.pin || op.password || '' } : {}),
+            last_seen: op.last_seen || null
+        }));
 
         // Le dice al frontend que la lista es la real (no la de respaldo) para validar sesiones guardadas
         res.set('X-Personal-Origen', 'bd');
@@ -1271,15 +1352,9 @@ app.get('/api/personal', (req, res) => {
     });
 });
 
-
-// Normaliza nombres: mayúsculas, sin espacios al inicio/fin y sin espacios dobles
-const normalizarNombre = (n) => String(n || '').toUpperCase().replace(/\s+/g, ' ').trim();
-
 // Heartbeat: el frontend lo llama cada 45s
-app.post('/api/personal/heartbeat', (req, res) => {
-    if (!db) return res.json({ ok: false });
-    const nombre = normalizarNombre(req.body?.nombre);
-    if (!nombre) return res.json({ ok: false });
+app.post('/api/personal/heartbeat', conSesion, (req, res) => {
+    const nombre = req.sesionNombre;
     // 1. Coincidencia exacta ignorando espacios sobrantes en la BD
     db.query("UPDATE operadores SET last_seen = NOW() WHERE UPPER(TRIM(nombre)) = ?", [nombre], (err, r) => {
         if (err) {
@@ -1298,7 +1373,7 @@ app.post('/api/personal/heartbeat', (req, res) => {
 
 
 // Lista de en línea: quienes pingearon en los últimos 2 minutos
-app.get('/api/personal/online', (req, res) => {
+app.get('/api/personal/online', conSesion, (req, res) => {
     if (!db) return res.json([]);
     // SELECT * para no depender de si la columna se llama 'id' o 'id_operador'
     const sql = `
@@ -1323,16 +1398,19 @@ app.get('/api/personal/online', (req, res) => {
     });
 });
 
-app.post('/api/personal', (req, res) => {
-    if (!db) return res.status(500).json({ error: 'Base de datos no conectada' });
-
+const MSG_ERROR_PERSONAL = 'No se pudo registrar al operador. Revisa que el nombre no esté repetido e intenta de nuevo.';
+app.post('/api/personal', soloAdmin, (req, res) => {
     const { rol, nombre, turno, pin } = req.body || {};
     if (!nombre || !rol) {
         return res.status(400).json({ error: 'Faltan datos obligatorios (nombre o rol)' });
     }
 
-    const nombreLimpio = nombre.toUpperCase().trim();
-    
+    const nombreLimpio = normalizarNombre(nombre);
+    if (nombreLimpio.length < 3 || nombreLimpio.length > 60 || !/^[A-ZÁÉÍÓÚÜÑ ]+$/.test(nombreLimpio)) {
+        return res.status(400).json({ error: 'El nombre solo puede llevar letras y espacios (3 a 60 caracteres)' });
+    }
+    if (esSuperAdmin(nombreLimpio)) return res.status(400).json({ error: 'Ese nombre está reservado para el Admin 1' });
+
     // 1. Normaliza el rol para que no truene si la BD espera 'ADMIN'
     let rolLimpio = rol.toUpperCase().trim();
     if (rolLimpio.includes('ADMIN')) rolLimpio = 'ADMIN';
@@ -1340,9 +1418,12 @@ app.post('/api/personal', (req, res) => {
     else if (rolLimpio.includes('MONTA')) rolLimpio = 'MONTACARGUISTA';
     else if (rolLimpio.includes('PRODUC')) rolLimpio = 'PRODUCCION';
 
-    const ROLES_VALIDOS = ['ADMIN', 'LIDER', 'MONTACARGUISTA', 'PRODUCCION'];
-    if (!ROLES_VALIDOS.includes(rolLimpio)) {
-        return res.status(400).json({ error: `Rol no válido: ${rol}` });
+    if (!ROLES_TODOS.includes(rolLimpio)) {
+        return res.status(400).json({ error: 'Rol no válido. Usa ADMIN, LIDER, MONTACARGUISTA o PRODUCCION' });
+    }
+    // Dar de alta a otro administrador es solo del Admin 1 (igual que borrarlo o editarlo)
+    if (rolLimpio === 'ADMIN' && !esSuperAdmin(req.sesionNombre)) {
+        return res.status(403).json({ error: 'Solo el Admin 1 puede registrar a otro administrador.' });
     }
 
     // 2. Normaliza el turno a palabra corta ('MATUTINO') para que no desborde la columna
@@ -1352,10 +1433,13 @@ app.post('/api/personal', (req, res) => {
                       : 'MATUTINO';
 
     // Si viene un pin, lo usamos. Si no viene, usamos el nombre como respaldo (NO el apellido).
-    const pinLimpio = (pin && pin.trim() !== '') ? String(pin).trim().toUpperCase() : nombreLimpio;
+    const pinLimpio = (pin && String(pin).trim() !== '') ? String(pin).trim().toUpperCase() : nombreLimpio;
+    if (pinLimpio.length > 60 || (pin && /\s/.test(String(pin).trim()))) {
+        return res.status(400).json({ error: 'El PIN no puede llevar espacios' });
+    }
 
     // Aviso a Telegram (nunca incluye el PIN)
-    const registradoPor = usuarioDeSolicitud(req);
+    const registradoPor = usuarioDeSesion(req);
     const avisarAlta = (idNuevo) => avisarTelegram(() => textoPersonal('ALTA',
         { id: idNuevo || null, nombre: nombreLimpio, rol: rolLimpio, turno: turnoLimpio }, registradoPor));
 
@@ -1366,7 +1450,11 @@ app.post('/api/personal', (req, res) => {
             // Intento directo si falla el describe
             const sql = "INSERT INTO operadores (nombre, rol, turno, pin) VALUES (?, ?, ?, ?)";
             return db.query(sql, [nombreLimpio, rolLimpio, turnoLimpio, pinLimpio], (e, r) => {
-                if (e) return res.status(500).json({ error: e.message });
+                if (e) {
+                    console.error("Error al registrar operador en BD:", e.message);
+                    return res.status(500).json({ error: MSG_ERROR_PERSONAL });
+                }
+                invalidarCacheRoles();
                 res.json({ success: true, id: r.insertId, pin: pinLimpio });
                 avisarAlta(r.insertId);
             });
@@ -1410,8 +1498,9 @@ app.post('/api/personal', (req, res) => {
             db.query(sqlInsert, valoresFinales, (errInsert, resInsert) => {
                 if (errInsert) {
                     console.error("Error al registrar operador en BD:", errInsert.message);
-                    return res.status(500).json({ error: errInsert.message });
+                    return res.status(500).json({ error: MSG_ERROR_PERSONAL });
                 }
+                invalidarCacheRoles();
                 res.json({ success: true, id: resInsert.insertId, pin: pinLimpio });
                 avisarAlta(resInsert.insertId);
             });
@@ -1432,11 +1521,10 @@ app.post('/api/personal', (req, res) => {
 });
 
 
-app.delete('/api/personal/:id', (req, res) => {
-    if (!db) return res.status(500).json({ error: 'Base de datos no conectada' });
-
-    const id = req.params.id;
-    const usuario = usuarioDeSolicitud(req);
+app.delete('/api/personal/:id', soloAdmin, (req, res) => {
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID no válido' });
+    const usuario = usuarioDeSesion(req);
 
     // Se lee el operador antes de borrarlo para poder avisar quién era
     buscarFilaPorId('operadores', 'id_operador', id, (fila) => {
@@ -1446,19 +1534,20 @@ app.delete('/api/personal/:id', (req, res) => {
     if (fila && esSuperAdmin(nombreFila)) {
         return res.status(403).json({ error: 'El Admin 1 no se puede eliminar.' });
     }
-    // A otro administrador solo lo borra el Admin 1 (token firmado + rol ADMIN vigente)
-    if (rolFila === 'ADMIN') {
-        return soloSuperAdmin(req, res, () => borrar());
+    // A otro administrador solo lo borra el Admin 1 (token firmado + rol ADMIN vigente, ya validados)
+    if (rolFila === 'ADMIN' && !esSuperAdmin(req.sesionNombre)) {
+        return res.status(403).json({ error: 'Solo el Admin 1 puede eliminar a otro administrador.' });
     }
+    if (!fila) return res.status(404).json({ error: 'No se encontró al operador.' });
     borrar();
 
     function borrar() {
-    const avisar = () => avisarTelegram(() => textoPersonal('BAJA', {
+    const avisar = () => { invalidarCacheRoles(); avisarTelegram(() => textoPersonal('BAJA', {
         id,
         nombre: fila ? (fila.nombre || fila.nombre_operador) : null,
         rol: fila ? (fila.rol || fila.tipo) : null,
         turno: fila ? fila.turno : null
-    }, usuario));
+    }, usuario)); };
 
     // 1. Intenta borrar por id_operador
     db.query("DELETE FROM operadores WHERE id_operador = ?", [id], (err1, res1) => {
@@ -1474,9 +1563,10 @@ app.delete('/api/personal/:id', (req, res) => {
                 return avisar();
             }
 
-            const detalleError = err1?.message || err2?.message || 'No se encontró el operador en la base de datos';
-            console.error("Error al eliminar operador:", detalleError);
-            return res.status(500).json({ error: detalleError });
+            // ER_BAD_FIELD_ERROR = la tabla no tiene columna 'id' (solo id_operador): no es un error real
+            const errReal = [err1, err2].find(e => e && e.code !== 'ER_BAD_FIELD_ERROR');
+            if (errReal) console.error("Error al eliminar operador:", errReal.message);
+            return res.status(errReal ? 500 : 404).json({ error: errReal ? 'No se pudo eliminar al operador. Intenta de nuevo.' : 'No se encontró al operador.' });
         });
     });
     }
@@ -1484,11 +1574,10 @@ app.delete('/api/personal/:id', (req, res) => {
 });
 
 
-app.delete('/api/movimientos/:id', (req, res) => {
-    if (!db) return res.status(500).json({ error: 'Base de datos no conectada' });
-
-    const id = req.params.id;
-    const usuario = usuarioDeSolicitud(req);
+app.delete('/api/movimientos/:id', soloAdmin, (req, res) => {
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID no válido' });
+    const usuario = usuarioDeSesion(req);
 
     // Se lee el movimiento (y sus componentes) antes de borrarlo para poder avisar qué era
     buscarFilaPorId('movimientos', 'id_movimiento', id, (fila) => {
@@ -1510,10 +1599,10 @@ app.delete('/api/movimientos/:id', (req, res) => {
                 return avisar();
             }
 
-            // Si hubo un error real de MySQL, lo imprime y lo manda al cliente
-            const detalleError = err1?.message || err2?.message || 'No se encontró el ID en la tabla';
-            console.error("Error al eliminar movimiento:", detalleError);
-            return res.status(500).json({ error: detalleError });
+            // El detalle técnico de MySQL solo va al log del servidor
+            const errReal = [err1, err2].find(e => e && e.code !== 'ER_BAD_FIELD_ERROR');
+            if (errReal) console.error("Error al eliminar movimiento:", errReal.message);
+            return res.status(errReal ? 500 : 404).json({ error: errReal ? 'No se pudo eliminar el movimiento. Intenta de nuevo.' : `No se encontró el movimiento #${id}.` });
         });
     });});
     });
@@ -1552,7 +1641,7 @@ function cargarCatalogoSugerencias() {
     return actual.pendiente;
 }
 
-app.get('/api/sugerencias', async (req, res) => {
+app.get('/api/sugerencias', conSesion, async (req, res) => {
     const q = (req.query.q || '').toUpperCase().trim();
     if (!q || q.length < 1) return res.json([]);
 
@@ -1584,11 +1673,9 @@ app.get('/api/sugerencias', async (req, res) => {
 // =====================================================================
 const RECHAZOS_PARA_EXCLUIR_RACK = 5; // "más de 5 veces" => a partir del 6º rechazo
 const textoCorto = (v, max) => (v === undefined || v === null || v === '') ? null : String(v).trim().toUpperCase().slice(0, max);
-const operadorSugerencia = (req, body) =>
-    textoCorto(body && body.operador, 100) || usuarioDeSolicitud(req).toUpperCase().slice(0, 100);
 
 // 1) Clic en "Sugerir": guarda lo que propuso la IA
-app.post('/api/sugerencias-ia/log', (req, res) => {
+app.post('/api/sugerencias-ia/log', conSesion, (req, res) => {
     const b = req.body || {};
     const proyecto = textoCorto(b.id_proyecto, 100);
     const rack = textoCorto(b.rack_sugerido, 20);
@@ -1600,11 +1687,11 @@ app.post('/api/sugerencias-ia/log', (req, res) => {
     db.query(
         `INSERT INTO sugerencias_ia_log (id_proyecto, cantidad, operador, rack_sugerido, nivel_sugerido, lado_sugerido, ubicacion_sugerida)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [proyecto, cantidad, operadorSugerencia(req, b), rack, nivel, lado, ubicacion],
+        [proyecto, cantidad, req.sesionNombre.slice(0, 100), rack, nivel, lado, ubicacion],
         (err, r) => {
             if (err) {
                 console.error("Error al registrar sugerencia IA:", err.message);
-                return res.status(500).json({ success: false, error: err.message });
+                return res.status(500).json({ success: false, error: 'No se pudo registrar la sugerencia.' });
             }
             res.json({ success: true, id_sugerencia: r.insertId });
         }
@@ -1613,7 +1700,7 @@ app.post('/api/sugerencias-ia/log', (req, res) => {
 
 // 2) Al guardar el movimiento: ubicación final y si se aceptó la sugerencia.
 //    Aceptada = el operador dejó el mismo rack, nivel y lado que propuso la IA.
-app.put('/api/sugerencias-ia/log/:id', (req, res) => {
+app.put('/api/sugerencias-ia/log/:id', conSesion, (req, res) => {
     const id = parseInt(req.params.id, 10);
     if (!id) return res.status(400).json({ success: false, error: 'id inválido' });
     const b = req.body || {};
@@ -1625,7 +1712,7 @@ app.put('/api/sugerencias-ia/log/:id', (req, res) => {
     const idMov = parseInt(b.id_movimiento, 10) || null;
 
     db.query("SELECT rack_sugerido, nivel_sugerido, lado_sugerido FROM sugerencias_ia_log WHERE id_sugerencia = ?", [id], (errSel, filas) => {
-        if (errSel) return res.status(500).json({ success: false, error: errSel.message });
+        if (errSel) { console.error("Error al leer sugerencia IA:", errSel.message); return res.status(500).json({ success: false, error: 'No se pudo actualizar la sugerencia.' }); }
         if (!filas || !filas.length) return res.status(404).json({ success: false, error: 'Sugerencia no encontrada' });
         const s = filas[0];
         const igual = (a, c) => String(a || '').toUpperCase() === String(c || '').toUpperCase();
@@ -1638,7 +1725,7 @@ app.put('/api/sugerencias-ia/log/:id', (req, res) => {
               WHERE id_sugerencia = ?`,
             [rackF, nivelF, ladoF, ubicF, aceptada, idMov, id],
             (errUpd) => {
-                if (errUpd) return res.status(500).json({ success: false, error: errUpd.message });
+                if (errUpd) { console.error("Error al actualizar sugerencia IA:", errUpd.message); return res.status(500).json({ success: false, error: 'No se pudo actualizar la sugerencia.' }); }
                 res.json({ success: true, aceptada: !!aceptada });
             }
         );
@@ -1647,9 +1734,8 @@ app.put('/api/sugerencias-ia/log/:id', (req, res) => {
 
 // 3) Racks que este operador ya rechazó más de 5 veces (el rack sugerido no fue el que eligió).
 //    Si la tabla no existe o la BD falla, regresa lista vacía: la sugerencia funciona como antes.
-app.get('/api/sugerencias-ia/racks-rechazados', (req, res) => {
-    const operador = textoCorto(req.query.operador, 100);
-    if (!operador) return res.json({ operador: null, umbral: RECHAZOS_PARA_EXCLUIR_RACK, racks: [] });
+app.get('/api/sugerencias-ia/racks-rechazados', conSesion, (req, res) => {
+    const operador = req.sesionNombre.slice(0, 100);
     db.query(
         `SELECT rack_sugerido AS rack, COUNT(*) AS rechazos
            FROM sugerencias_ia_log
@@ -1672,85 +1758,57 @@ app.get('/api/sugerencias-ia/racks-rechazados', (req, res) => {
 });
 
 // ======================================================================
-// SESIÓN FIRMADA + MÓDULO DE FORECAST (CONFIDENCIAL: SOLO ADMIN)
+// INICIO DE SESIÓN (el PIN se valida solo aquí, nunca en el navegador)
 // ======================================================================
-// El login del frontend valida el PIN en el navegador; para que el Forecast no dependa
-// solo de ocultar la pestaña, al entrar un ADMIN se pide aquí un token firmado (HMAC).
-// El servidor revisa el PIN contra la tabla operadores y firma el rol que tiene en la BD.
-// Las rutas /api/forecast exigen ese token y vuelven a confirmar en la BD que siga siendo ADMIN.
-const crypto = require('crypto');
-const SECRETO_SESION = process.env.SESSION_SECRET
-    || (process.env.DB_PASSWORD ? crypto.createHash('sha256').update('kpa-sesion:' + process.env.DB_PASSWORD).digest('hex') : null)
-    || crypto.randomBytes(32).toString('hex');
-const DURACION_TOKEN_MS = 30 * 24 * 60 * 60 * 1000; // 30 días (sesión recordada en el celular)
-
-const firmarToken = (datos) => {
-    const cuerpo = Buffer.from(JSON.stringify(datos)).toString('base64url');
-    const firma = crypto.createHmac('sha256', SECRETO_SESION).update(cuerpo).digest('base64url');
-    return `${cuerpo}.${firma}`;
-};
-
-const leerToken = (token) => {
-    if (!token || typeof token !== 'string' || token.indexOf('.') < 0) return null;
-    const [cuerpo, firma] = token.split('.');
-    const esperada = crypto.createHmac('sha256', SECRETO_SESION).update(cuerpo).digest('base64url');
-    const a = Buffer.from(String(firma || ''));
-    const b = Buffer.from(esperada);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-    try {
-        const datos = JSON.parse(Buffer.from(cuerpo, 'base64url').toString('utf8'));
-        if (!datos || !datos.exp || Date.now() > datos.exp) return null;
-        return datos;
-    } catch { return null; }
-};
-
-const buscarOperadorPorNombre = (nombre, cb) => {
-    db.query("SELECT * FROM operadores WHERE UPPER(TRIM(nombre)) = ? LIMIT 1", [nombre], (err, filas) => {
-        if (err) return cb(err, null);
-        cb(null, filas && filas[0] ? filas[0] : null);
-    });
-};
-
-// Mismas reglas que el login del frontend: PIN de la BD (o apellido si no tiene PIN);
-// el administrador principal conserva además su clave fija.
+// Reglas: PIN de la BD (o apellido si no tiene PIN). El Admin 1 puede tener además una clave de
+// respaldo, solo si se configura en la variable de entorno SUPER_ADMIN_CLAVE_RESPALDO.
+// Freno a intentos repetidos: 5 PIN incorrectos seguidos (mismo nombre + misma IP) bloquean 10 minutos.
+const MAX_INTENTOS_PIN = 5;
+const BLOQUEO_PIN_MS = 10 * 60 * 1000;
+const intentosPin = new Map(); // "NOMBRE|IP" -> { fallos, hasta }
+const claveIntento = (req, nombre) => `${nombre}|${ipDeSolicitud(req) || ''}`;
 app.post('/api/sesion', (req, res) => {
-    if (!db || !estaConectado) return res.status(503).json({ error: 'Base de datos no conectada' });
+    if (!db || !estaConectado) return res.status(503).json({ error: 'Sin conexión con la base de datos. Intenta de nuevo en un momento.' });
     const nombre = normalizarNombre(req.body && req.body.nombre);
     const pin = String((req.body && req.body.pin) || '').trim().toUpperCase();
-    if (!nombre || !pin) return res.status(400).json({ error: 'Faltan nombre o PIN' });
+    if (!nombre || !pin) return res.status(400).json({ error: 'Escribe tu nombre y tu PIN.' });
+
+    const clave = claveIntento(req, nombre);
+    const intento = intentosPin.get(clave);
+    if (intento && intento.hasta > Date.now()) {
+        const min = Math.ceil((intento.hasta - Date.now()) / 60000);
+        return res.status(429).json({ error: `Demasiados intentos con PIN incorrecto. Espera ${min} min e intenta de nuevo.` });
+    }
 
     buscarOperadorPorNombre(nombre, (err, op) => {
-        if (err) return res.status(500).json({ error: 'Error al validar la sesión' });
-        if (!op) return res.status(401).json({ error: 'Credenciales inválidas' });
+        if (err) {
+            console.error(' [KPA Sesión]: error al validar:', err.message);
+            return res.status(500).json({ error: 'No se pudo validar tu acceso. Intenta de nuevo.' });
+        }
+        if (!op) return res.status(401).json({ error: 'Usuario o PIN incorrecto.' });
         const pinBD = String(op.pin || op.password || '').trim().toUpperCase();
         const pinValido = pinBD || nombre.split(' ').pop();
-        const ok = pin === pinValido || (nombre.includes('ALEXIS GARCIA') && pin === '1397');
+        // Clave de respaldo del Admin 1: ya no vive en el código (index.html es público y la mostraba).
+        // Si se necesita, se configura en Render con SUPER_ADMIN_CLAVE_RESPALDO.
+        const claveRespaldo = String(process.env.SUPER_ADMIN_CLAVE_RESPALDO || '').trim().toUpperCase();
+        const ok = pin === pinValido || (!!claveRespaldo && esSuperAdmin(nombre) && pin === claveRespaldo);
         const rol = String(op.rol || op.tipo || '').toUpperCase().trim();
         if (!ok) {
             registrarAcceso(req, { nombre, rol, tipo: 'PIN INCORRECTO' });
-            return res.status(401).json({ error: 'Credenciales inválidas' });
+            const previo = intentosPin.get(clave);
+            const bloqueoVencido = previo && previo.hasta && previo.hasta <= Date.now();
+            const fallos = (previo && !bloqueoVencido ? previo.fallos : 0) + 1;
+            intentosPin.set(clave, { fallos, hasta: fallos >= MAX_INTENTOS_PIN ? Date.now() + BLOQUEO_PIN_MS : 0 });
+            if (intentosPin.size > 1000) intentosPin.delete(intentosPin.keys().next().value);
+            return res.status(401).json({ error: 'Usuario o PIN incorrecto.' });
         }
+        intentosPin.delete(clave);
+        if (!ROLES_TODOS.includes(rol)) return res.status(403).json({ error: 'Tu usuario no tiene un rol válido. Pide al administrador que lo revise.' });
         const token = firmarToken({ nombre, rol, exp: Date.now() + DURACION_TOKEN_MS });
-        res.json({ token, rol, super_admin: esSuperAdmin(nombre) });
+        res.json({ token, rol, nombre, super_admin: esSuperAdmin(nombre) });
         registrarAcceso(req, { nombre, rol, tipo: 'INICIO DE SESION' });
     });
 });
-
-// Middleware: solo ADMIN (token válido + rol ADMIN vigente en la BD)
-const soloAdmin = (req, res, next) => {
-    const auth = req.get('Authorization') || '';
-    const datos = leerToken(auth.startsWith('Bearer ') ? auth.slice(7).trim() : '');
-    if (!datos) return res.status(401).json({ error: 'Sesión no válida. Vuelve a iniciar sesión como administrador.' });
-    if (datos.rol !== 'ADMIN') return res.status(403).json({ error: 'Acceso restringido a administradores.' });
-    if (!db || !estaConectado) return res.status(503).json({ error: 'Base de datos no conectada' });
-    buscarOperadorPorNombre(datos.nombre, (err, op) => {
-        if (err) return res.status(500).json({ error: 'Error al validar el rol' });
-        const rolActual = op ? String(op.rol || op.tipo || '').toUpperCase().trim() : '';
-        if (rolActual !== 'ADMIN') return res.status(403).json({ error: 'Acceso restringido a administradores.' });
-        req.adminNombre = datos.nombre;
-        next();
-    });
-};
 
 // ======================================================================
 // ADMIN 1 (ADMINISTRADOR PRINCIPAL) + AUDITORÍA DE ACCESO (logs_acceso)
@@ -1758,16 +1816,6 @@ const soloAdmin = (req, res, next) => {
 // El Admin 1 es el administrador principal (Alexis). En la BD su rol es ADMIN como los demás:
 // se identifica por nombre (mismo criterio que el frontend) y además debe tener rol ADMIN vigente.
 // Se puede cambiar con la variable de entorno SUPER_ADMIN_NOMBRE.
-const SUPER_ADMIN_NOMBRE = normalizarNombre(process.env.SUPER_ADMIN_NOMBRE || 'ALEXIS GARCIA');
-const esSuperAdmin = (nombre) => !!SUPER_ADMIN_NOMBRE && normalizarNombre(nombre).includes(SUPER_ADMIN_NOMBRE);
-
-const soloSuperAdmin = (req, res, next) => {
-    soloAdmin(req, res, () => {
-        if (!esSuperAdmin(req.adminNombre)) return res.status(403).json({ error: 'Acceso restringido al Admin 1 (administrador principal).' });
-        next();
-    });
-};
-
 db.query(`
     CREATE TABLE IF NOT EXISTS logs_acceso (
         id           INT AUTO_INCREMENT PRIMARY KEY,
@@ -1894,12 +1942,12 @@ function completarUbicacionAcceso(idRegistro, ip) {
 
 // Sesión recordada en el celular: se registra al abrir la app con un token válido.
 // Para no llenar la tabla, solo una vez cada 30 min por usuario y dispositivo.
-app.post('/api/sesion/reanudar', (req, res) => {
-    const auth = req.get('Authorization') || '';
-    const datos = leerToken(auth.startsWith('Bearer ') ? auth.slice(7).trim() : '');
-    if (!datos) return res.status(401).json({ error: 'Sesión no válida' });
-    res.json({ ok: true, super_admin: esSuperAdmin(datos.nombre) });
-    if (!db || !estaConectado) return;
+// Confirma que la persona siga existiendo con el mismo rol y renueva el token (30 días más),
+// así quien usa la app a diario no se queda sin sesión a media jornada.
+app.post('/api/sesion/reanudar', conSesion, (req, res) => {
+    const datos = { nombre: req.sesionNombre, rol: req.sesionRol };
+    const token = firmarToken({ ...datos, exp: Date.now() + DURACION_TOKEN_MS });
+    res.json({ ok: true, token, rol: datos.rol, super_admin: esSuperAdmin(datos.nombre) });
     const ua = String(req.get('User-Agent') || '').slice(0, 512);
     db.query(
         "SELECT id FROM logs_acceso WHERE nombre = ? AND tipo = 'SESION RECORDADA' AND user_agent <=> ? AND fecha >= (UTC_TIMESTAMP() - INTERVAL 30 MINUTE) LIMIT 1",
@@ -1974,13 +2022,14 @@ app.put('/api/personal/:id', soloSuperAdmin, (req, res) => {
             valores.push(id);
             db.query(`UPDATE operadores SET ${sets.join(', ')} WHERE ${colId} = ?`, valores, (err) => {
                 if (err) return res.status(500).json({ error: 'No se pudo guardar el cambio' });
+                invalidarCacheRoles();
                 res.json({ success: true, nombre: cambiaNombre ? nombreNuevo : nombreActual, rol: cambiaRol ? rolNuevo : rolActual });
                 avisarTelegram(() => textoPersonal('EDICION', {
                     id,
                     nombre: cambiaNombre ? `${nombreActual} (ahora ${nombreNuevo})` : nombreActual,
                     rol: cambiaRol ? `${rolActual} (ahora ${rolNuevo})` : rolActual,
                     pinCambiado: pinNuevo !== null
-                }, `${req.adminNombre} (ADMIN 1)`));
+                }, `${req.sesionNombre} (ADMIN 1)`));
             });
         };
 
@@ -2019,6 +2068,12 @@ db.query(`
         else if (!errAlt) console.log(" [KPA BD]: Columna 'nota' agregada a forecast_clientes.");
     });
 });
+
+// Error de BD: el detalle técnico se queda en el log del servidor; al usuario, un mensaje claro
+const errorInterno = (res, err, msg = 'Ocurrió un error al consultar la información. Intenta de nuevo en un momento.') => {
+    console.error(' [KPA API]:', err && err.message ? err.message : err);
+    return res.status(500).json({ error: msg });
+};
 
 const NOTA_PROYECTO_NO_ENCONTRADO = 'Proyecto no encontrado en el Master';
 
@@ -2080,7 +2135,7 @@ app.get('/api/forecast', soloAdmin, (req, res) => {
     }
     sql += " ORDER BY (estado = 'ACTIVO') DESC, fecha_entrega ASC, id ASC";
     db.query(sql, params, (err, filas) => {
-        if (err) return res.status(500).json({ error: err.message });
+        if (err) return errorInterno(res, err);
         res.json(filas || []);
     });
 });
@@ -2095,7 +2150,7 @@ app.post('/api/forecast', soloAdmin, (req, res) => {
             "INSERT INTO forecast_clientes (cliente, proyecto, cantidad, fecha_entrega, estado, planta, nota) VALUES (?, ?, ?, ?, ?, ?, ?)",
             [datos.cliente, datos.proyecto, datos.cantidad, datos.fecha_entrega, datos.estado, datos.planta, datos.nota],
             (err, r) => {
-                if (err) return res.status(500).json({ error: err.message });
+                if (err) return errorInterno(res, err);
                 res.status(201).json({ success: true, id: r.insertId, ...datos });
             }
         );
@@ -2121,7 +2176,7 @@ function actualizarForecast(id, datos, res) {
         `UPDATE forecast_clientes SET ${campos.map(c => `${c} = ?`).join(', ')} WHERE id = ?`,
         [...campos.map(c => datos[c]), id],
         (err, r) => {
-            if (err) return res.status(500).json({ error: err.message });
+            if (err) return errorInterno(res, err);
             if (!r || r.affectedRows === 0) return res.status(404).json({ error: 'Forecast no encontrado' });
             res.json({ success: true, id, ...datos });
         }
@@ -2481,7 +2536,7 @@ app.get('/api/catalogo/historial', soloAdmin, (req, res) => {
 
 // Componentes válidos de un proyecto según el Master (para los selectores de Entrada / Salida / Reubicación).
 // Lo usan todos los operadores: solo regresa nombres de componentes, sin cantidades ni forecast.
-app.get('/api/recetas/componentes', (req, res) => {
+app.get('/api/recetas/componentes', conSesion, (req, res) => {
     const proyecto = limpiarClave(req.query.proyecto, 100);
     if (!proyecto) return res.status(400).json({ error: 'Indica el proyecto' });
     db.query("SELECT componente FROM recetas_proyectos WHERE proyecto = ? ORDER BY id", [proyecto], (err, filas) => {
@@ -2497,7 +2552,7 @@ app.get('/api/recetas', soloAdmin, (req, res) => {
         ? "SELECT proyecto, componente, cantidad_por_unidad FROM recetas_proyectos WHERE proyecto = ? ORDER BY id"
         : "SELECT proyecto, COUNT(*) AS componentes, MAX(actualizado_en) AS actualizado_en FROM recetas_proyectos GROUP BY proyecto ORDER BY proyecto";
     db.query(sql, proyecto ? [proyecto] : [], (err, filas) => {
-        if (err) return res.status(500).json({ error: err.message });
+        if (err) return errorInterno(res, err);
         res.json(filas || []);
     });
 });
@@ -2560,11 +2615,11 @@ function cargarRecetas(proyectos, cb) {
 // Requerimiento de todos los forecast ACTIVOS (pestaña Planeación y tarjeta del Inventario)
 app.get('/api/planeacion/requerimientos', soloAdmin, (req, res) => {
     db.query("SELECT id, cliente, proyecto, cantidad, DATE_FORMAT(fecha_entrega, '%Y-%m-%d') AS fecha_entrega, estado, planta FROM forecast_clientes WHERE estado = 'ACTIVO' ORDER BY fecha_entrega ASC, id ASC", (err, forecasts) => {
-        if (err) return res.status(500).json({ error: err.message });
+        if (err) return errorInterno(res, err);
         cargarRecetas([...new Set((forecasts || []).map(f => f.proyecto))], (errR, recetas) => {
-            if (errR) return res.status(500).json({ error: errR.message });
+            if (errR) return errorInterno(res, errR);
             existenciasWip((errS, stock) => {
-                if (errS) return res.status(500).json({ error: errS.message });
+                if (errS) return errorInterno(res, errS);
                 res.json(calcularRequerimientos(forecasts || [], recetas, stock));
             });
         });
@@ -2577,9 +2632,9 @@ app.get('/api/planeacion/calcular', soloAdmin, (req, res) => {
     const cantidad = Number(req.query.cantidad);
     if (!proyecto || !Number.isInteger(cantidad) || cantidad <= 0) return res.status(400).json({ error: 'Indica proyecto y cantidad' });
     cargarRecetas([proyecto], (errR, recetas) => {
-        if (errR) return res.status(500).json({ error: errR.message });
+        if (errR) return errorInterno(res, errR);
         existenciasWip((errS, stock) => {
-            if (errS) return res.status(500).json({ error: errS.message });
+            if (errS) return errorInterno(res, errS);
             const fecha = String(req.query.fecha_entrega || '').slice(0, 10);
             const { forecasts } = calcularRequerimientos([{ id: null, proyecto, cantidad, fecha_entrega: fecha }], recetas, stock);
             res.json(forecasts[0]);
@@ -2592,7 +2647,6 @@ app.get('/api/planeacion/calcular', soloAdmin, (req, res) => {
 // Visible para ADMIN, LIDER y MONTACARGUISTA (PRODUCCION no). Exige el token de sesión
 // y vuelve a leer el rol vigente en la BD, igual que soloAdmin.
 // ======================================================================
-const ROLES_BITACORA = ['ADMIN', 'LIDER', 'MONTACARGUISTA'];
 const TURNOS_BITACORA = ['1°', '2°', '3°'];
 
 db.query(`
@@ -2613,22 +2667,6 @@ db.query(`
     if (err) return console.log("Nota bitacora_turno:", err.message);
     console.log(" [KPA BD]: Tabla 'bitacora_turno' verificada.");
 });
-
-const soloBitacora = (req, res, next) => {
-    const auth = req.get('Authorization') || '';
-    const datos = leerToken(auth.startsWith('Bearer ') ? auth.slice(7).trim() : '');
-    if (!datos) return res.status(401).json({ error: 'Sesión no válida. Vuelve a iniciar sesión.' });
-    if (!ROLES_BITACORA.includes(datos.rol)) return res.status(403).json({ error: 'Tu rol no tiene acceso a la bitácora.' });
-    if (!db || !estaConectado) return res.status(503).json({ error: 'Base de datos no conectada' });
-    buscarOperadorPorNombre(datos.nombre, (err, op) => {
-        if (err) return res.status(500).json({ error: 'Error al validar el rol' });
-        const rolActual = op ? String(op.rol || op.tipo || '').toUpperCase().trim() : '';
-        if (!ROLES_BITACORA.includes(rolActual)) return res.status(403).json({ error: 'Tu rol no tiene acceso a la bitácora.' });
-        req.sesionNombre = datos.nombre;
-        req.sesionRol = rolActual;
-        next();
-    });
-};
 
 const COLUMNAS_BITACORA = `id, turno, operador, rol, nota, estado, leido_por,
     DATE_FORMAT(fecha_hora, '%Y-%m-%dT%H:%i:%sZ') AS fecha_hora,
@@ -2686,6 +2724,88 @@ app.put('/api/bitacora/:id/leido', soloBitacora, (req, res) => {
         );
     });
 });
+
+// ======================================================================
+// RESET DE DATOS DE PRUEBA (solo Admin 1) · Lanzamiento en planta
+// ======================================================================
+// Borra los movimientos, el detalle de tarimas, la bitácora de turno y el forecast de prueba,
+// y reinicia sus contadores para que el primer movimiento real sea el #1.
+// NO toca: operadores, recetas_proyectos (catálogo Master), historial_importaciones ni logs_acceso.
+// El log de sugerencias de IA (sugerencias_ia_log) solo se borra si se pide de forma explícita.
+//
+// Transacción: los DELETE van en una sola transacción (si uno falla, ROLLBACK y no se borra nada).
+// No se usa TRUNCATE porque en MySQL hace COMMIT implícito y no se puede deshacer.
+// Reiniciar AUTO_INCREMENT requiere ALTER TABLE, que también hace COMMIT implícito, así que se
+// ejecuta DESPUÉS del COMMIT, ya con las tablas vacías. Si un ALTER fallara, los datos ya quedaron
+// borrados y la respuesta indica qué contador no se reinició (se puede volver a ejecutar sin riesgo).
+const TABLAS_RESET = ['tarima_componentes', 'movimientos', 'bitacora_turno', 'forecast_clientes']; // hijos antes que padres
+const TABLA_RESET_SUGERENCIAS_IA = 'sugerencias_ia_log';
+const FRASE_RESET = 'RESETEAR';
+
+app.post('/api/admin/reset-datos', soloSuperAdmin, (req, res) => {
+    const b = req.body || {};
+    if (String(b.confirmacion || '').trim().toUpperCase() !== FRASE_RESET) {
+        return res.status(400).json({ error: `Para confirmar escribe ${FRASE_RESET}.` });
+    }
+    const tablas = [...TABLAS_RESET];
+    if (b.incluir_sugerencias_ia === true) tablas.push(TABLA_RESET_SUGERENCIAS_IA);
+    const MSG_FALLO = 'No se pudo resetear el sistema. No se borró nada; intenta de nuevo.';
+
+    db.getConnection((errCon, con) => {
+        if (errCon) return errorInterno(res, errCon, MSG_FALLO);
+        const fallar = (err) => con.rollback(() => { con.release(); errorInterno(res, err, MSG_FALLO); });
+        con.beginTransaction((errTx) => {
+            if (errTx) { con.release(); return errorInterno(res, errTx, MSG_FALLO); }
+            const borrados = {};
+            const borrar = (i) => {
+                if (i >= tablas.length) {
+                    return con.commit((errCommit) => {
+                        if (errCommit) return fallar(errCommit);
+                        con.release();
+                        reiniciarContadores(tablas, (contadores) => terminar(borrados, contadores));
+                    });
+                }
+                con.query(`DELETE FROM ${tablas[i]}`, (err, r) => {
+                    if (err && err.code !== 'ER_NO_SUCH_TABLE') return fallar(err);
+                    borrados[tablas[i]] = r ? r.affectedRows : 0;
+                    borrar(i + 1);
+                });
+            };
+            borrar(0);
+        });
+    });
+
+    function terminar(borrados, contadores) {
+        const pendientes = Object.keys(contadores).filter(t => !contadores[t]);
+        res.json({
+            success: true,
+            borrados,
+            contadores_reiniciados: pendientes.length === 0,
+            ...(pendientes.length ? { aviso: `Los datos se borraron, pero no se pudo reiniciar el contador de: ${pendientes.join(', ')}. Vuelve a ejecutar el reset para intentarlo de nuevo.` } : {})
+        });
+        console.log(` [KPA Reset]: ${req.sesionNombre} reseteó los datos de prueba: ${JSON.stringify(borrados)}`);
+        registrarAcceso(req, { nombre: req.sesionNombre, rol: req.sesionRol, tipo: 'RESET DE DATOS' });
+        avisarTelegram(() => [
+            '<b>SISTEMA RESETEADO PARA PRODUCCIÓN</b>',
+            ...Object.entries(borrados).map(([t, n]) => `• ${escaparHtml(t)}: <b>${escaparHtml(n)}</b> registros borrados`),
+            `<b>Por:</b> ${escaparHtml(req.sesionNombre)} (ADMIN 1)`
+        ].join('\n'));
+    }
+});
+
+// Pone AUTO_INCREMENT = 1 en cada tabla (ya vacía). Uno por uno; nunca falla: regresa { tabla: true/false }.
+function reiniciarContadores(tablas, cb) {
+    const resultado = {};
+    const siguiente = (i) => {
+        if (i >= tablas.length) return cb(resultado);
+        db.query(`ALTER TABLE ${tablas[i]} AUTO_INCREMENT = 1`, (err) => {
+            if (err && err.code !== 'ER_NO_SUCH_TABLE') console.error(` [KPA Reset]: no se pudo reiniciar el contador de ${tablas[i]}:`, err.message);
+            resultado[tablas[i]] = !err || err.code === 'ER_NO_SUCH_TABLE';
+            siguiente(i + 1);
+        });
+    };
+    siguiente(0);
+}
 
 const PUERTO = process.env.PORT || 3000;
 app.listen(PUERTO, () => {
