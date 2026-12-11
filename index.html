@@ -2028,6 +2028,21 @@ html[data-tema="claro"] #splashKpa p { color: #cbd5e1; }
                         </div>
                     </div>
                 </div>
+
+                <!-- CONFIGURACIÓN · RESET PARA PRODUCCIÓN (solo Admin 1; el servidor también lo exige) -->
+                <div id="seccionResetSistema" style="display: none; margin-top: 8px; padding: 16px; border: 1px solid rgba(239, 68, 68, 0.55); border-radius: 12px; background: rgba(239, 68, 68, 0.06);">
+                    <div style="font-weight: 800; font-size: 14px; margin-bottom: 6px; color: var(--danger);">Configuración · Lanzamiento en planta <span style="font-size: 11px; color: var(--warning); background: rgba(251, 191, 36, 0.15); padding: 3px 8px; border-radius: 20px; margin-left: 6px;">Solo Admin 1</span></div>
+                    <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px; line-height: 1.5;">
+                        Borra <strong>todos</strong> los movimientos (y el detalle de tarimas), las notas de la Bitácora de turno y los Forecast de prueba, y reinicia los contadores para que el primer movimiento real sea el <strong>#1</strong>.
+                        <br>No se borran: el personal y sus PIN, el catálogo Master (recetas), el historial de importaciones del catálogo ni la auditoría de acceso. No se puede deshacer.
+                    </div>
+                    <label style="display: flex; gap: 8px; align-items: flex-start; font-size: 12px; margin-bottom: 12px; cursor: pointer;">
+                        <input type="checkbox" id="checkResetSugerenciasIA" style="width: auto; margin-top: 2px;">
+                        <span>También borrar el historial de sugerencias de IA (racks sugeridos, aceptados y rechazados durante las pruebas).</span>
+                    </label>
+                    <button type="button" id="btnResetSistema" class="btn-danger" onclick="resetearSistemaProduccion()" style="padding: 12px 18px; font-size: 13px;">Resetear Sistema para Producción</button>
+                    <div id="statusResetSistema" style="margin-top: 10px; font-size: 13px; font-weight: 700;"></div>
+                </div>
             </div>
         </div>
 
@@ -2048,6 +2063,7 @@ html[data-tema="claro"] #splashKpa p { color: #cbd5e1; }
                         <option value="INICIO DE SESION">Inicio de sesión</option>
                         <option value="SESION RECORDADA">Sesión recordada</option>
                         <option value="PIN INCORRECTO">PIN incorrecto</option>
+                        <option value="RESET DE DATOS">Reset de datos</option>
                     </select>
                     <button type="button" class="btn-secundario" onclick="cargarAuditoria()">Actualizar</button>
                 </div>
@@ -2302,7 +2318,7 @@ html[data-tema="claro"] #splashKpa p { color: #cbd5e1; }
 
         async function cargarPersonalBD() {
             try {
-                const res = await fetch(`${API_URL}/api/personal`);
+                const res = await apiFetch('/api/personal');
                 if (res.ok) {
                     personalEsDeBD = res.headers.get('X-Personal-Origen') === 'bd';
                     listaPersonalGlobal = await res.json();
@@ -2327,11 +2343,7 @@ function iniciarHeartbeat() {
     detenerHeartbeat();
     const ping = () => {
         if (!usuarioActual.nombre) return Promise.resolve();
-        return fetch(`${API_URL}/api/personal/heartbeat`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ nombre: normalizarNombre(usuarioActual.nombre) })
-        }).catch(() => {});
+        return apiFetch('/api/personal/heartbeat', { method: 'POST' }).catch(() => {});
     };
     // Espera al primer ping para que el propio usuario ya salga en verde
     ping().finally(cargarPersonalEnLinea);
@@ -2361,7 +2373,7 @@ function pintarPuntosEnLinea() {
 
 async function cargarPersonalEnLinea() {
     try {
-        const res = await fetch(`${API_URL}/api/personal/online`);
+        const res = await apiFetch('/api/personal/online');
         if (!res.ok) return;
         const online = await res.json();
         if (!haySesion()) return; // Cerró sesión mientras se cargaba
@@ -2437,20 +2449,30 @@ function sesionGuardadaVigente(u) {
     return listaPersonalGlobal.some(p => normalizarNombre(p.nombre) === nombre && String(p.rol || '').toUpperCase() === String(u.rol).toUpperCase());
 }
 
-// Registra en la auditoría que se abrió la app con sesión recordada (requiere token)
-function reanudarSesionServidor() {
+// Al abrir la app con sesión recordada: el servidor confirma que el usuario siga vigente,
+// lo registra en la auditoría y renueva el token. Si ya no vale, apiFetch cierra la sesión.
+async function reanudarSesionServidor() {
     if (!usuarioActual.token) return;
-    fetch(`${API_URL}/api/sesion/reanudar`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${usuarioActual.token}` },
-        body: JSON.stringify({ app_instalada: esAppInstalada() })
-    }).catch(() => {});
+    try {
+        const res = await apiFetch('/api/sesion/reanudar', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ app_instalada: esAppInstalada() })
+        });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => ({}));
+        if (!data.token || !haySesion()) return;
+        usuarioActual.token = data.token;
+        if (localStorage.getItem('kpa_usuario_activo')) localStorage.setItem('kpa_usuario_activo', JSON.stringify(usuarioActual));
+    } catch (e) { /* sin red: se sigue con el token actual */ }
 }
 
 function aplicarVisibilidadSuperAdmin() {
     const superAdmin = esSuperAdminActivo();
     const btnAud = document.getElementById('btnTabAuditoria');
     if (btnAud) btnAud.style.display = superAdmin ? 'block' : 'none';
+    const seccionReset = document.getElementById('seccionResetSistema');
+    if (seccionReset) seccionReset.style.display = superAdmin ? 'block' : 'none';
     // Los botones Editar de la tabla de Personal dependen de esto: se vuelve a dibujar
     renderizarTablaPersonal();
     if (!superAdmin) {
@@ -2464,17 +2486,94 @@ function aplicarVisibilidadSuperAdmin() {
     }
 }
 
-// Peticiones que exigen el token de sesión (Admin 1)
+// Token de la sesión activa. Mientras se restaura una sesión recordada (primer arranque)
+// se toma el que quedó guardado en este celular.
+function tokenActual() {
+    if (usuarioActual && usuarioActual.token) return usuarioActual.token;
+    try {
+        const guardada = JSON.parse(localStorage.getItem('kpa_usuario_activo') || sessionStorage.getItem('kpa_sesion_tras_reset') || 'null');
+        return (guardada && guardada.token) || '';
+    } catch (e) { return ''; }
+}
+
+// TODAS las llamadas a /api pasan por aquí: agrega el token de sesión.
+// Si el servidor dice que la sesión ya no vale (expiró, borraron al usuario o le cambiaron el rol),
+// se cierra la sesión y se pide entrar de nuevo con el PIN.
+let cerrandoSesionExpirada = false;
+async function apiFetch(ruta, opciones = {}) {
+    const token = tokenActual();
+    const headers = { ...(opciones.headers || {}) };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(`${API_URL}${ruta}`, { ...opciones, headers });
+    if (res.status === 401 && token) manejarSesionExpirada();
+    return res;
+}
+
+function manejarSesionExpirada() {
+    if (cerrandoSesionExpirada || !haySesion()) return;
+    cerrandoSesionExpirada = true;
+    cerrarSesion();
+    alert('Tu sesión expiró o ya no es válida. Vuelve a iniciar sesión con tu PIN.');
+    cerrandoSesionExpirada = false;
+}
+
+// Peticiones JSON con sesión: regresan los datos o lanzan un Error con un mensaje claro
 async function fetchConSesion(ruta, opciones = {}) {
     if (!usuarioActual.token) throw new Error('Cierra sesión y vuelve a entrar para continuar.');
-    const res = await fetch(`${API_URL}${ruta}`, {
-        ...opciones,
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${usuarioActual.token}`, ...(opciones.headers || {}) }
-    });
+    let res;
+    try {
+        res = await apiFetch(ruta, { ...opciones, headers: { 'Content-Type': 'application/json', ...(opciones.headers || {}) } });
+    } catch (e) {
+        throw new Error('No hay conexión con el servidor. Revisa la red e intenta de nuevo.');
+    }
     const data = await res.json().catch(() => ({}));
-    if (res.status === 401) throw new Error('Tu sesión expiró. Cierra sesión y vuelve a entrar.');
-    if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+    if (res.status === 401) throw new Error('Tu sesión expiró. Vuelve a iniciar sesión.');
+    if (!res.ok) throw new Error(data.error || 'Ocurrió un error en el servidor. Intenta de nuevo.');
     return data;
+}
+
+// ==================================================================
+// RESET PARA PRODUCCIÓN (Admin 1): borra movimientos, bitácora y forecast de prueba
+// ==================================================================
+async function resetearSistemaProduccion() {
+    if (!esSuperAdminActivo()) {
+        alert('Solo el Admin 1 puede resetear el sistema.');
+        return;
+    }
+    const incluirIA = !!(document.getElementById('checkResetSugerenciasIA') || {}).checked;
+    if (!confirm('⚠️ ESTO BORRARÁ TODOS LOS MOVIMIENTOS Y FORECASTS DE PRUEBA. ¿Estás seguro?'
+        + '\n\nTambién se borran las notas de la Bitácora de turno' + (incluirIA ? ' y el historial de sugerencias de IA' : '') + '.'
+        + '\nEl personal, el catálogo Master y la auditoría NO se borran.')) return;
+    // Segundo candado: escribir la palabra evita un clic por error
+    const palabra = prompt('Para confirmar escribe RESETEAR (en mayúsculas):');
+    if (palabra === null) return;
+    if (palabra.trim().toUpperCase() !== 'RESETEAR') {
+        alert('No escribiste RESETEAR. No se borró nada.');
+        return;
+    }
+    const boton = document.getElementById('btnResetSistema');
+    const status = document.getElementById('statusResetSistema');
+    if (boton) boton.disabled = true;
+    if (status) { status.style.color = 'var(--kpa-blue)'; status.textContent = 'Reseteando el sistema'; }
+    try {
+        const data = await fetchConSesion('/api/admin/reset-datos', {
+            method: 'POST',
+            body: JSON.stringify({ confirmacion: 'RESETEAR', incluir_sugerencias_ia: incluirIA })
+        });
+        const b = data.borrados || {};
+        alert('Sistema reseteado para producción.'
+            + `\n\nMovimientos borrados: ${b.movimientos || 0}`
+            + `\nComponentes de tarima: ${b.tarima_componentes || 0}`
+            + `\nNotas de bitácora: ${b.bitacora_turno || 0}`
+            + `\nForecasts: ${b.forecast_clientes || 0}`
+            + (incluirIA ? `\nSugerencias de IA: ${b.sugerencias_ia_log || 0}` : '')
+            + (data.aviso ? `\n\nAviso: ${data.aviso}` : ''));
+        if (!localStorage.getItem('kpa_usuario_activo')) sessionStorage.setItem('kpa_sesion_tras_reset', JSON.stringify(usuarioActual));
+        location.reload();
+    } catch (e) {
+        if (status) { status.style.color = 'var(--danger)'; status.textContent = e.message; }
+        if (boton) boton.disabled = false;
+    }
 }
 
 // ==================================================================
@@ -3073,7 +3172,7 @@ function renderizarAuditoria() {
             tbody.innerHTML = `<tr><td colspan="6" style="text-align: center;">Cargando inventario WIP</td></tr>`;
             
             try {
-                const res = await fetch(`${API_URL}/api/materiales`);
+                const res = await apiFetch('/api/materiales');
                 if (res.ok) {
                     listaInventarioGlobal = await res.json();
                     await obtenerCatalogoEtiqueta(); // para separar "PROYECTO-COMPONENTE" al agrupar tarimas
@@ -3821,7 +3920,7 @@ function renderizarAuditoria() {
             await conBotonOcupado(evento || window.event, async () => {
                 if (!listaInventarioGlobal || listaInventarioGlobal.length === 0) {
                     try {
-                        const res = await fetch(`${API_URL}/api/materiales`);
+                        const res = await apiFetch('/api/materiales');
                         if (res.ok) listaInventarioGlobal = await res.json();
                     } catch (e) {}
                 }
@@ -3901,7 +4000,7 @@ function renderizarAuditoria() {
             await conBotonOcupado(evento || window.event, async () => {
                 if (!listaHistorialGlobal || listaHistorialGlobal.length === 0) {
                     try {
-                        const res = await fetch(`${API_URL}/api/historial`);
+                        const res = await apiFetch('/api/historial');
                         if (res.ok) listaHistorialGlobal = await res.json();
                     } catch (e) {}
                 }
@@ -4124,7 +4223,7 @@ function renderizarAuditoria() {
     try {
         // Catálogo vigente en la BD (recetas_proyectos). Si el proyecto no está, la lista sale vacía
         // y el operador lo puede escribir a mano sin ningún error.
-        const res = await fetch(`${API_URL}/api/sugerencias?q=${encodeURIComponent(texto)}`);
+        const res = await apiFetch(`/api/sugerencias?q=${encodeURIComponent(texto)}`);
         if (res.ok) { 
             const sugerencias = await res.json();
             mostrarListaSugerencias(sugerencias); 
@@ -4383,7 +4482,7 @@ document.addEventListener('click', (e) => {
             mensaje.textContent = 'Guardando movimiento';
 
                             try {
-                    const response = await fetch(`${API_URL}/api/movimientos`, {
+                    const response = await apiFetch('/api/movimientos', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(payload)
@@ -4513,7 +4612,7 @@ document.addEventListener('click', (e) => {
             if (!tbody) return;
             tbody.innerHTML = '<tr><td colspan="7" style="text-align: center;">Cargando movimientos</td></tr>';
             try {
-                const res = await fetch(`${API_URL}/api/historial`);
+                const res = await apiFetch('/api/historial');
                 if (res.ok) {
                     listaHistorialGlobal = await res.json();
                     aplicarFiltrosHistorial();
@@ -4818,10 +4917,15 @@ document.addEventListener('click', (e) => {
             if (selectTurno) selectTurno.value = detectarTurnoActual();
 
             // 2. Revisar si este celular tiene sesión recordada
-            const sesionGuardada = localStorage.getItem('kpa_usuario_activo');
+            // Tras el reset la página se recarga: si la sesión no estaba recordada, se conserva solo esa vez
+            const sesionTrasReset = sessionStorage.getItem('kpa_sesion_tras_reset');
+            sessionStorage.removeItem('kpa_sesion_tras_reset');
+            const sesionGuardada = localStorage.getItem('kpa_usuario_activo') || sesionTrasReset;
             if (sesionGuardada) {
                 try {
                     usuarioActual = JSON.parse(sesionGuardada);
+                    // Sin token del servidor no se puede guardar ni consultar nada: se pide el PIN otra vez
+                    if (!usuarioActual || !usuarioActual.token) throw new Error('Sesión guardada sin token');
                     if (!sesionGuardadaVigente(usuarioActual)) throw new Error('Sesión guardada no vigente');
                     // Actualiza turno al actual del día
                     usuarioActual.turno = detectarTurnoActual();
@@ -4856,8 +4960,11 @@ document.addEventListener('click', (e) => {
             aplicarBloqueoSesion();
         }
 
-        function continuarAlSistema(e) {
+        // El PIN se valida SOLO en el servidor (POST /api/sesion). El navegador ya no recibe la lista de PIN.
+        let iniciandoSesion = false;
+        async function continuarAlSistema(e) {
             e.preventDefault();
+            if (iniciandoSesion) return;
             const rol = document.getElementById('tipoRol').value;
             const nombre = document.getElementById('selectPersonal').value;
             const passwordIngresada = document.getElementById('inputPassword').value.trim().toUpperCase();
@@ -4869,35 +4976,32 @@ document.addEventListener('click', (e) => {
                 return;
             }
 
-                        // Busca si tiene PIN específico en la base de datos
-            const operadorObj = listaPersonalGlobal.find(p => p.nombre === nombre);
-            // Si el operador tiene PIN guardado en la BD, ESE es el único válido.
-            // Si no tiene PIN, usamos el apellido como respaldo.
-            const apellidoReal = nombre.trim().split(' ').pop().toUpperCase();
-            const pinPersonal = operadorObj && operadorObj.pin ? String(operadorObj.pin).trim().toUpperCase() : apellidoReal;
-
-            if (rol === 'ADMIN') {
-                if (nombre.toUpperCase().includes('ALEXIS GARCIA')) {
-                    if (passwordIngresada !== '1397' && passwordIngresada !== pinPersonal) {
-                        alert("Contraseña de Administrador Principal incorrecta.");
-                        return;
-                    }
-                } else {
-                    if (passwordIngresada !== pinPersonal) {
-                        alert("PIN de Administrador incorrecto. Asegúrate de usar la contraseña que registraste.");
-                        return;
-                    }
-                }
-            } else {
-                // Para montacarguistas y líderes, SOLO vale el PIN que se registró.
-                // Quitamos el "|| apellidoReal" para evitar que usen el apellido por error.
-                if (passwordIngresada !== pinPersonal) {
-                    alert("PIN incorrecto. Revisa tu contraseña o pídele al administrador que la actualice.");
+            const boton = e.submitter || document.querySelector('#formIdentificacion button[type="submit"]');
+            const textoBoton = boton ? boton.textContent : '';
+            iniciandoSesion = true;
+            if (boton) { boton.disabled = true; boton.textContent = 'Validando'; }
+            let data;
+            try {
+                const res = await fetch(`${API_URL}/api/sesion`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ nombre, pin: passwordIngresada, app_instalada: esAppInstalada() })
+                });
+                data = await res.json().catch(() => ({}));
+                if (!res.ok || !data.token) {
+                    alert(data.error || 'No se pudo iniciar sesión. Intenta de nuevo.');
                     return;
                 }
+            } catch (err) {
+                alert('No hay conexión con el servidor. Revisa la red e intenta de nuevo.');
+                return;
+            } finally {
+                iniciandoSesion = false;
+                if (boton) { boton.disabled = false; boton.textContent = textoBoton; }
             }
 
-            usuarioActual = { rol, nombre, turno };
+            // El rol que vale es el de la base de datos, no el del selector
+            usuarioActual = { rol: String(data.rol || rol).toUpperCase(), nombre, turno, token: data.token };
 
             // Guarda en este celular si marcó la casilla
             if (recordar) {
@@ -4907,11 +5011,8 @@ document.addEventListener('click', (e) => {
             }
 
             aplicarSesionEnPantalla();
-                iniciarHeartbeat();
-
-            // Token firmado por el servidor (todos los roles). Registra el acceso en la auditoría
-            // y es el que usa el Forecast (ADMIN). No bloquea el login: si falla, el resto sigue igual.
-            obtenerTokenSesion(nombre, passwordIngresada, recordar);
+            iniciarHeartbeat();
+            trasIniciarSesion();
         }
 
         // ==================================================================
@@ -4969,42 +5070,23 @@ document.addEventListener('click', (e) => {
             return !!((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone);
         }
 
-        async function obtenerTokenSesion(nombre, pin, recordar) {
-            try {
-                const res = await fetch(`${API_URL}/api/sesion`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ nombre, pin, app_instalada: esAppInstalada() })
-                });
-                const data = await res.json().catch(() => ({}));
-                if (!res.ok || !data.token || usuarioActual.nombre !== nombre) return;
-                usuarioActual.token = data.token;
-                if (recordar) localStorage.setItem('kpa_usuario_activo', JSON.stringify(usuarioActual));
-                aplicarVisibilidadSuperAdmin();
-                aplicarVisibilidadBitacora();
-                if (usuarioActual.rol !== 'ADMIN') return;
-                const tabUbicar = document.getElementById('tab-ubicar');
-                if (tabUbicar && tabUbicar.classList.contains('active')) actualizarTarjetaForecast();
-                const tabPlan = document.getElementById('tab-planeacion');
-                if (tabPlan && tabPlan.classList.contains('active')) cargarForecast();
-                const tabCat = document.getElementById('tab-catalogo');
-                if (tabCat && tabCat.classList.contains('active')) cargarCatalogo();
-            } catch (e) {
-                console.warn('No se pudo obtener la sesión de administrador:', e.message);
-            }
+        // Recarga lo que depende de la sesión (al arrancar, sin sesión, el servidor no entrega datos)
+        function trasIniciarSesion() {
+            cargarInventarioCompleto();
+            // El Admin 1 recibe los PIN en la lista de personal; los demás no
+            if (esSuperAdminActivo()) cargarPersonalBD();
+            if (usuarioActual.rol !== 'ADMIN') return;
+            const tabUbicar = document.getElementById('tab-ubicar');
+            if (tabUbicar && tabUbicar.classList.contains('active')) actualizarTarjetaForecast();
+            const tabPlan = document.getElementById('tab-planeacion');
+            if (tabPlan && tabPlan.classList.contains('active')) cargarForecast();
+            const tabCat = document.getElementById('tab-catalogo');
+            if (tabCat && tabCat.classList.contains('active')) cargarCatalogo();
         }
 
         async function fetchForecast(ruta, opciones = {}) {
             if (!esAdminActivo()) throw new Error('Acceso restringido a administradores.');
-            if (!usuarioActual.token) throw new Error('Cierra sesión y vuelve a entrar como administrador para ver el Forecast.');
-            const res = await fetch(`${API_URL}${ruta}`, {
-                ...opciones,
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${usuarioActual.token}`, ...(opciones.headers || {}) }
-            });
-            const data = await res.json().catch(() => ({}));
-            if (res.status === 401) throw new Error('Tu sesión de administrador expiró. Cierra sesión y vuelve a entrar.');
-            if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
-            return data;
+            return fetchConSesion(ruta, opciones);
         }
 
         // Tarjeta "Forecast Activo" arriba del Inventario WIP (solo ADMIN)
@@ -5199,11 +5281,10 @@ document.addEventListener('click', (e) => {
             mostrarStatusRecetas('info', 'Procesando Excel');
             try {
                 if (!usuarioActual.token) throw new Error('Cierra sesión y vuelve a entrar como administrador para importar el catálogo.');
-                const res = await fetch(`${API_URL}/api/catalogo/importar`, {
+                const res = await apiFetch('/api/catalogo/importar', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/octet-stream',
-                        'Authorization': `Bearer ${usuarioActual.token}`,
                         'X-Nombre-Archivo': encodeURIComponent(archivo.name)
                     },
                     body: archivo
@@ -5242,11 +5323,10 @@ document.addEventListener('click', (e) => {
             mostrar('info', 'Leyendo el Excel del cliente');
             try {
                 if (!usuarioActual.token) throw new Error('Cierra sesión y vuelve a entrar como administrador para importar el forecast.');
-                const res = await fetch(`${API_URL}/api/forecast/importar`, {
+                const res = await apiFetch('/api/forecast/importar', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/octet-stream',
-                        'Authorization': `Bearer ${usuarioActual.token}`,
                         'X-Nombre-Archivo': encodeURIComponent(archivo.name),
                         'X-Forecast-Cliente': encodeURIComponent(document.getElementById('importForecastCliente').value.trim()),
                         'X-Forecast-Fecha': encodeURIComponent(document.getElementById('importForecastFecha').value),
@@ -5423,9 +5503,9 @@ document.addEventListener('click', (e) => {
             status.textContent = 'Guardando';
 
             try {
-                const res = await fetch(`${API_URL}/api/personal`, {
+                const res = await apiFetch('/api/personal', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'X-Usuario': encodeURIComponent(`${usuarioActual.nombre || ''} (${usuarioActual.rol || ''})`) },
+                    headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ rol, nombre, turno: 'MATUTINO', pin })
                 });
 
@@ -5456,9 +5536,7 @@ document.addEventListener('click', (e) => {
             }
             if (!confirm('¿Seguro que deseas eliminar a este operador de la base de datos?')) return;
             try {
-                const headers = { 'X-Usuario': encodeURIComponent(`${usuarioActual.nombre || ''} (${usuarioActual.rol || ''})`) };
-                if (usuarioActual.token) headers.Authorization = `Bearer ${usuarioActual.token}`;
-                const res = await fetch(`${API_URL}/api/personal/${id}`, { method: 'DELETE', headers });
+                const res = await apiFetch(`/api/personal/${id}`, { method: 'DELETE' });
                 if (res.ok) {
                     await cargarPersonalBD();
                 } else {
@@ -5478,20 +5556,21 @@ document.addEventListener('click', (e) => {
                 tbody.innerHTML = '<tr><td colspan="5" style="text-align: center;">No hay personal registrado.</td></tr>';
                 return;
             }
-            // Solo ALEXIS GARCIA tiene permiso de ver las contraseñas reales
-            const soyAlexis = usuarioActual.nombre.toUpperCase().includes('ALEXIS GARCIA');
+            // Solo el Admin 1 ve los PIN reales: el servidor solo se los manda a él (con su token)
+            const soyAlexis = esSuperAdminActivo();
             const puedeEditar = esSuperAdminActivo();
 
             // Ordenada por ID y numerada del 1 al N (los saltos son de usuarios eliminados);
             // el ID real de la base de datos queda en el tooltip
             personalOrdenadoPorId().forEach((p, i) => {
                                 const apellido = p.nombre.trim().split(' ').pop();
-                // Forzamos a que si existe un PIN en la BD, se muestre ese. Si no, el apellido.
-                const pinReal = (p.pin && p.pin.trim() !== '') ? p.pin : apellido;
+                // Si existe un PIN en la BD se muestra ese; si no, el apellido (respaldo del login).
+                // p.pin === undefined: el servidor no mandó los PIN (no es el Admin 1 o aún no carga).
+                const pinReal = p.pin === undefined ? null : ((p.pin && String(p.pin).trim() !== '') ? p.pin : apellido);
 
-                // Si eres tú (Alexis), ves el PIN real en amarillo.
-                const claveVisible = soyAlexis 
-                    ? `<span style="color: var(--warning); font-family: monospace; font-weight: bold;">${p.nombre.toUpperCase().includes('ALEXIS GARCIA') ? '1397' : pinReal}</span>` 
+                // Admin 1: ve el PIN real en amarillo
+                const claveVisible = soyAlexis && pinReal !== null
+                    ? `<span style="color: var(--warning); font-family: monospace; font-weight: bold;">${escHtml(pinReal)}</span>`
                     : `<span style="color: var(--text-muted); letter-spacing: 2px;">••••••••</span>`;
 
                 // Solo protege tu cuenta de no ser eliminada
@@ -5545,7 +5624,7 @@ document.addEventListener('click', (e) => {
             const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
             const t = ctrl ? setTimeout(() => ctrl.abort(), 2500) : null;
             try {
-                const res = await fetch(`${API_URL}/api/sugerencias-ia/racks-rechazados?operador=${encodeURIComponent(operador)}`, ctrl ? { signal: ctrl.signal } : {});
+                const res = await apiFetch('/api/sugerencias-ia/racks-rechazados', ctrl ? { signal: ctrl.signal } : {});
                 if (!res.ok) return new Set();
                 const data = await res.json();
                 return new Set((data.racks || []).map(x => parseInt(x.rack, 10)).filter(n => n >= 1 && n <= 19));
@@ -5561,10 +5640,10 @@ document.addEventListener('click', (e) => {
         function registrarSugerenciaIA(datos) {
             const pendiente = { id: null, datos };
             sugerenciaIAPendiente = pendiente;
-            pendiente.listo = fetch(`${API_URL}/api/sugerencias-ia/log`, {
+            pendiente.listo = apiFetch('/api/sugerencias-ia/log', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-Usuario': encodeURIComponent(operadorSugerenciaIA()) },
-                body: JSON.stringify({ ...datos, operador: operadorSugerenciaIA() })
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(datos)
             })
                 .then(r => r.ok ? r.json() : null)
                 .then(d => { pendiente.id = d && d.id_sugerencia ? d.id_sugerencia : null; return pendiente.id; })
@@ -5578,7 +5657,7 @@ document.addEventListener('click', (e) => {
             if (!pendiente || !final || !final.rack_final) return;
             (pendiente.listo || Promise.resolve(pendiente.id)).then(id => {
                 if (!id) return;
-                return fetch(`${API_URL}/api/sugerencias-ia/log/${id}`, {
+                return apiFetch(`/api/sugerencias-ia/log/${id}`, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ ...final, id_movimiento: idMovimiento || null })
@@ -5804,7 +5883,7 @@ document.addEventListener('click', (e) => {
             if (!confirmar) return;
 
             try {
-                const res = await fetch(`${API_URL}/api/movimientos/${id}`, { method: 'DELETE', headers: { 'X-Usuario': encodeURIComponent(`${usuarioActual.nombre || ''} (${usuarioActual.rol || ''})`) } });
+                const res = await apiFetch(`/api/movimientos/${id}`, { method: 'DELETE' });
                 if (res.ok) {
                     alert(` Movimiento #${id} eliminado correctamente.`);
                     await cargarHistorial();
@@ -5812,7 +5891,7 @@ document.addEventListener('click', (e) => {
                     if (typeof renderizarMapaRacks === 'function') renderizarMapaRacks();
                 } else {
                     const errorJson = await res.json().catch(() => ({}));
-                    alert(` Error al eliminar: ${errorJson.error || 'Ruta no encontrada en el servidor'}`);
+                    alert(` Error al eliminar: ${errorJson.error || 'No se pudo eliminar el movimiento. Intenta de nuevo.'}`);
                 }
             } catch (err) {
                 console.error("Error al eliminar:", err);
@@ -5969,7 +6048,7 @@ document.addEventListener('click', (e) => {
             let receta = recetasProyectoCache.get(proy);
             if (!receta) {
                 try {
-                    const res = await fetch(`${API_URL}/api/recetas/componentes?proyecto=${encodeURIComponent(proy)}`);
+                    const res = await apiFetch(`/api/recetas/componentes?proyecto=${encodeURIComponent(proy)}`);
                     const data = res.ok ? await res.json() : {};
                     receta = { proyecto: proy, tiene_receta: !!data.tiene_receta, componentes: Array.isArray(data.componentes) ? data.componentes : [], sin_conexion: !res.ok || !!data.sin_conexion };
                 } catch (e) {
@@ -6309,7 +6388,7 @@ document.addEventListener('click', (e) => {
             // Asegura tener el historial más reciente
             if (!listaHistorialGlobal || listaHistorialGlobal.length === 0) {
                 try {
-                    const res = await fetch(`${API_URL}/api/historial`);
+                    const res = await apiFetch('/api/historial');
                     if (res.ok) listaHistorialGlobal = await res.json();
                 } catch(e) {}
             }
@@ -6471,7 +6550,7 @@ document.addEventListener('click', (e) => {
         async function cargarHistorialPiso() {
             if (!listaHistorialGlobal || listaHistorialGlobal.length === 0) {
                 try {
-                    const res = await fetch(`${API_URL}/api/historial`);
+                    const res = await apiFetch('/api/historial');
                     if (res.ok) listaHistorialGlobal = await res.json();
                 } catch(e) {}
             }
