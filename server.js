@@ -54,6 +54,13 @@ const dbConfig = {
 };
 
 
+// Ruta pública de salud: la usa cron-job.org para mantener despierto el servicio en Render.
+// No pide sesión, no consulta la base de datos y no devuelve ningún dato del sistema.
+app.get('/api/health', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({ status: 'ok' });
+});
+
 app.get('/', (req, res) => {
     res.sendFile(__dirname + '/index.html');
 });
