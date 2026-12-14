@@ -399,6 +399,17 @@
             /* Header compacto */
             header { padding: 12px 14px !important; flex-direction: column !important; gap: 10px !important; position: static !important; }
             header h1 { font-size: 18px !important; }
+
+            /* Logo KPA: siempre visible junto a "KPA // WIP", en una sola fila compacta */
+            header .marca-kpa { display: flex !important; flex-direction: row !important; align-items: center !important; justify-content: center !important; gap: 10px !important; width: 100% !important; min-width: 0 !important; }
+            header .marca-kpa > div { min-width: 0; }
+            header .logo-kpa-header {
+                display: block !important; visibility: visible !important; opacity: 1 !important;
+                height: 38px !important; width: auto !important; max-width: 90px !important;
+                flex: 0 0 auto !important; object-fit: contain;
+            }
+            header .marca-kpa h1 { font-size: 17px !important; letter-spacing: 1px !important; white-space: nowrap !important; }
+            header .marca-kpa small { font-size: 8px !important; letter-spacing: 0.5px !important; }
             header div[style*="flex-wrap: wrap"] { display: grid !important; grid-template-columns: repeat(3, 1fr) !important; gap: 6px !important; width: 100% !important; }
             header div[style*="flex-wrap: wrap"] > div { padding: 6px 6px !important; font-size: 11px !important; text-align: center !important; }
             .header-meta { width: 100% !important; justify-content: space-between !important; gap: 8px !important; }
@@ -463,6 +474,10 @@
         }
 
         @media screen and (max-width: 380px) {
+            header .marca-kpa { gap: 8px !important; }
+            header .logo-kpa-header { height: 34px !important; max-width: 80px !important; }
+            header .marca-kpa h1 { font-size: 16px !important; }
+            header .marca-kpa small { font-size: 7px !important; }
             .card { padding: 20px 14px !important; }
             h2 { font-size: 18px !important; }
         }
@@ -1144,8 +1159,8 @@ html[data-tema="claro"] #splashKpa p { color: #cbd5e1; }
 
     <header>
         <!-- 1. LOGO Y MARCA -->
-        <div style="display: flex; align-items: center; gap: 15px;">
-            <img src="logo-kpa.png?v=2" alt="KPA Logo" onerror="this.style.display='none'" style="height: 44px; width: auto; filter: drop-shadow(0 0 8px rgba(30, 58, 138, 0.5));">
+        <div class="marca-kpa" style="display: flex; align-items: center; gap: 15px;">
+            <img class="logo-kpa-header" src="logo-kpa.png?v=2" alt="KPA Logo" onerror="if(!this.dataset.reintento){this.dataset.reintento='1';this.src='logo-kpa.png?r='+Date.now();}else{this.style.display='none';}" style="height: 44px; width: auto; filter: drop-shadow(0 0 8px rgba(30, 58, 138, 0.5));">
              <div>
                 <h1 style="margin: 0; font-size: 22px; font-weight: 900; letter-spacing: 1.5px; line-height: 1.1;">KPA <span style="color: var(--kpa-cyan);">// WIP</span></h1>
                 <small style="color: var(--text-muted); font-size: 9px; font-weight: 700; letter-spacing: 1px; display: block; margin-top: 2px;">PACKAGING & HANDLING SOLUTIONS</small>
