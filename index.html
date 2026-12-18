@@ -1957,7 +1957,7 @@ html[data-tema="claro"] #splashKpa p { color: #cbd5e1; }
                 <!-- IMPORTAR FORECAST DESDE EL EXCEL DEL CLIENTE -->
                 <div style="margin-bottom: 25px; padding: 14px 16px; border: 1px dashed var(--border-color); border-radius: 12px;">
                     <div style="font-weight: 800; font-size: 13px; margin-bottom: 6px;">Importar Forecast desde Excel</div>
-                    <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">Sube el Excel del cliente. El sistema intentará leer las columnas de Proyecto y Cantidad. Si tu Excel tiene otro formato, avísale al administrador.</div>
+                    <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">Sube el Excel del cliente tal como llega. El sistema busca solo las columnas de Proyecto, Cantidad y Fecha, y te muestra una vista previa antes de guardar. Si alguna columna no es la correcta, elígela a mano: el sistema recuerda el formato de cada cliente para la próxima vez.</div>
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 12px;">
                         <div class="form-group" style="margin-bottom: 0;">
                             <label for="importForecastCliente">Cliente:</label>
@@ -1974,10 +1974,45 @@ html[data-tema="claro"] #splashKpa p { color: #cbd5e1; }
                     </div>
                     <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">Si el Excel trae fecha de entrega, cliente o planta (PLANTA 1, P3, SIDISA) se usan los del Excel. Los de aquí se usan en los renglones que no los traen.</div>
                     <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
-                        <input type="file" id="archivoForecast" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="flex: 1; min-width: 220px;">
-                        <button type="button" id="btnImportarForecast" onclick="importarForecastExcel()" style="padding: 12px 18px; border-radius: 10px; font-weight: 800; background: var(--kpa-blue); color: #fff; border: none; cursor: pointer;">Importar Forecast desde Excel</button>
+                        <input type="file" id="archivoForecast" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="flex: 1; min-width: 220px;" onchange="reiniciarVistaPreviaForecast()">
+                        <button type="button" id="btnImportarForecast" onclick="revisarForecastExcel()" style="padding: 12px 18px; border-radius: 10px; font-weight: 800; background: var(--kpa-blue); color: #fff; border: none; cursor: pointer;">Revisar Excel</button>
                     </div>
+                    <div id="vistaPreviaForecast" style="display: none; margin-top: 12px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-color); font-size: 13px;"></div>
                     <div id="statusImportForecast" style="margin-top: 12px; font-size: 13px; font-weight: 700; display: none; padding: 12px 14px; border-radius: 10px;"></div>
+                </div>
+
+                <!-- CANTIDAD SUGERIDA: APRENDE DEL FORECAST Y DEL CONSUMO REAL -->
+                <div style="margin-bottom: 25px; padding: 14px 16px; border: 1px solid var(--border-color); border-radius: 12px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px;">
+                        <div style="font-weight: 800; font-size: 14px;">Cantidad sugerida · aprende con el uso</div>
+                        <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 0;">Cubrir
+                            <select id="semanasSugerido" onchange="cargarSugeridos()" style="width: auto; padding: 6px 8px; font-size: 12px;">
+                                <option value="2">2 semanas</option>
+                                <option value="3" selected>3 semanas</option>
+                                <option value="4">4 semanas</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px; line-height: 1.5;">Compara cada semana lo que pidió el forecast con lo que de verdad salió del WIP a PRODUCCIÓN, y con eso sugiere cuántas piezas tener de cada componente. Se recalcula con cada movimiento y cada forecast. Con pocas semanas de datos se apoya en el forecast tal cual; entre más historia, más preciso.</div>
+                    <div id="resumenSugerido"></div>
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Proyecto / Componente</th>
+                                    <th>Forecast</th>
+                                    <th>Lo aprendido</th>
+                                    <th>Sugerido</th>
+                                    <th>En WIP</th>
+                                    <th>Diferencia</th>
+                                    <th>Confianza</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tablaSugeridoBody">
+                                <tr><td colspan="7" style="text-align: center;">Calculando</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
 
                 <!-- REQUERIMIENTO DE LOS FORECAST ACTIVOS CONTRA EL INVENTARIO WIP -->
@@ -5106,7 +5141,7 @@ document.addEventListener('click', (e) => {
             if (lista) lista.innerHTML = '';
             const tbody = document.getElementById('tablaForecastBody');
             if (tbody) tbody.innerHTML = '';
-            ['alertasForecastInventario', 'alertasRequerimiento', 'desgloseRequerimiento', 'previewRequerimiento', 'statusRecetas', 'statusImportForecast', 'resumenRecetas', 'ultimaImportacion', 'tablaHistorialImportaciones'].forEach(id => {
+            ['alertasForecastInventario', 'alertasRequerimiento', 'desgloseRequerimiento', 'previewRequerimiento', 'statusRecetas', 'statusImportForecast', 'resumenRecetas', 'ultimaImportacion', 'tablaHistorialImportaciones', 'resumenSugerido', 'tablaSugeridoBody'].forEach(id => {
                 const el = document.getElementById(id);
                 if (el) el.innerHTML = '';
             });
@@ -5114,6 +5149,7 @@ document.addEventListener('click', (e) => {
                 const el = document.getElementById(id);
                 if (el) el.style.display = 'none';
             });
+            reiniciarVistaPreviaForecast();
             const tab = document.getElementById('tab-planeacion');
             const tabCat = document.getElementById('tab-catalogo');
             if ((tab && tab.classList.contains('active')) || (tabCat && tabCat.classList.contains('active'))) cambiarPestana('operacion', document.querySelector('.nav-tabs .tab-btn'));
@@ -5383,7 +5419,8 @@ document.addEventListener('click', (e) => {
                         'X-Nombre-Archivo': encodeURIComponent(archivo.name),
                         'X-Forecast-Cliente': encodeURIComponent(document.getElementById('importForecastCliente').value.trim()),
                         'X-Forecast-Fecha': encodeURIComponent(document.getElementById('importForecastFecha').value),
-                        'X-Forecast-Planta': encodeURIComponent(document.getElementById('importForecastPlanta').value.trim())
+                        'X-Forecast-Planta': encodeURIComponent(document.getElementById('importForecastPlanta').value.trim()),
+                        ...(columnasElegidasForecast ? { 'X-Forecast-Columnas': encodeURIComponent(JSON.stringify(columnasElegidasForecast)) } : {})
                     },
                     body: archivo
                 });
@@ -5406,8 +5443,10 @@ document.addEventListener('click', (e) => {
                 if (r.total_omitidas) {
                     html += `<div style="margin-top: 8px; color: var(--warning);">${r.total_omitidas === 1 ? 'Se omitió 1 renglón. Corrígelo' : `Se omitieron ${fmt(r.total_omitidas)} renglones. Corrígelos`} en el Excel y vuelve a importar:</div>` + listaFilasConProblema(r.omitidas, r.total_omitidas);
                 }
+                if (r.columnas && r.columnas.cliente_memoria && r.columnas.formato === 'simple') html += `<div style="margin-top: 8px; font-weight: 600;">Formato guardado para ${escaparHtmlForecast(r.columnas.cliente_memoria)}: la próxima vez se leerá igual.</div>`;
                 mostrar('ok', html + detalleColumnas);
                 document.getElementById('archivoForecast').value = '';
+                reiniciarVistaPreviaForecast(true);
                 cargarForecast();
             } catch (e) {
                 mostrar('error', escaparHtmlForecast(e.message === 'Failed to fetch' ? 'No hay conexión con el servidor. Revisa la red e intenta de nuevo.' : e.message));
@@ -5416,8 +5455,140 @@ document.addEventListener('click', (e) => {
             }
         }
 
+        // ---------- Vista previa del Excel de forecast (no guarda nada) ----------
+        let columnasElegidasForecast = null; // { cantidad: 'F', fecha: 'H' | '' } si el administrador las cambió
+
+        function reiniciarVistaPreviaForecast(conservarStatus) {
+            columnasElegidasForecast = null;
+            const caja = document.getElementById('vistaPreviaForecast');
+            if (caja) { caja.style.display = 'none'; caja.innerHTML = ''; }
+            const btn = document.getElementById('btnImportarForecast');
+            if (btn) btn.textContent = 'Revisar Excel';
+            const st = document.getElementById('statusImportForecast');
+            if (st && !conservarStatus) st.style.display = 'none';
+        }
+
+        async function revisarForecastExcel() {
+            const mostrar = (tipo, html) => mostrarStatusRecetas(tipo, html, 'statusImportForecast');
+            const caja = document.getElementById('vistaPreviaForecast');
+            const archivo = document.getElementById('archivoForecast').files[0];
+            if (!esAdminActivo()) { mostrar('error', 'Acceso restringido a administradores.'); return; }
+            if (!archivo) { mostrar('error', 'Selecciona el archivo Excel (.xlsx) del cliente.'); return; }
+            if (!/\.xlsx$/i.test(archivo.name)) { mostrar('error', 'El archivo debe ser un Excel con extensión .xlsx. Si es .xls o .csv, ábrelo en Excel y guárdalo como libro de Excel (.xlsx).'); return; }
+            const btn = document.getElementById('btnImportarForecast');
+            btn.disabled = true;
+            mostrar('info', 'Leyendo el Excel del cliente');
+            try {
+                if (!usuarioActual.token) throw new Error('Cierra sesión y vuelve a entrar como administrador para importar el forecast.');
+                const res = await apiFetch('/api/forecast/importar', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/octet-stream',
+                        'X-Forecast-Vista-Previa': '1',
+                        'X-Forecast-Cliente': encodeURIComponent(document.getElementById('importForecastCliente').value.trim()),
+                        'X-Forecast-Fecha': encodeURIComponent(document.getElementById('importForecastFecha').value),
+                        'X-Forecast-Planta': encodeURIComponent(document.getElementById('importForecastPlanta').value.trim()),
+                        ...(columnasElegidasForecast ? { 'X-Forecast-Columnas': encodeURIComponent(JSON.stringify(columnasElegidasForecast)) } : {})
+                    },
+                    body: archivo
+                });
+                const r = await res.json().catch(() => ({}));
+                if (res.status === 401) throw new Error('Tu sesión de administrador expiró. Cierra sesión y vuelve a entrar.');
+                if (res.status === 413) throw new Error('El archivo es demasiado grande (máximo 15 MB).');
+                if (!res.ok) { caja.style.display = 'none'; mostrar('error', escaparHtmlForecast(r.error || 'No se pudo leer el Excel.')); return; }
+                document.getElementById('statusImportForecast').style.display = 'none';
+                pintarVistaPreviaForecast(r);
+            } catch (e) {
+                mostrar('error', escaparHtmlForecast(e.message === 'Failed to fetch' ? 'No hay conexión con el servidor. Revisa la red e intenta de nuevo.' : e.message));
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        function pintarVistaPreviaForecast(r) {
+            const caja = document.getElementById('vistaPreviaForecast');
+            const c = r.columnas || {};
+            const fmt = (n) => Number(n || 0).toLocaleString('es-MX');
+            const etiqueta = (o) => o === 'memoria'
+                ? '<span style="font-size: 11px; color: var(--kpa-green); background: rgba(16, 185, 129, 0.15); padding: 2px 8px; border-radius: 20px; margin-left: 6px;">Recordada de este cliente</span>'
+                : (o === 'manual' ? '<span style="font-size: 11px; color: var(--warning); background: rgba(251, 191, 36, 0.15); padding: 2px 8px; border-radius: 20px; margin-left: 6px;">Elegida a mano</span>' : '');
+            let html = `<div style="font-weight: 800; margin-bottom: 8px;">Vista previa · nada se ha guardado todavía</div>`;
+            html += `<div style="color: var(--text-muted); margin-bottom: 10px;">Hoja ${escaparHtmlForecast(c.hoja)}${c.fila_encabezados ? `, encabezados en la fila ${c.fila_encabezados}` : ''}. Proyecto: ${escaparHtmlForecast(c.proyecto)}.${c.cliente ? ` Cliente: ${escaparHtmlForecast(c.cliente)}.` : ''}${c.planta ? ` Planta: ${escaparHtmlForecast(c.planta)}.` : ''}</div>`;
+            if (c.formato === 'simple' && r.candidatos && r.candidatos.length) {
+                const opciones = (sel, conVacia) => (conVacia ? `<option value="" ${!sel ? 'selected' : ''}>Usar la fecha de arriba</option>` : '') +
+                    r.candidatos.map(k => `<option value="${escaparHtmlForecast(k.letra)}" ${k.letra === sel ? 'selected' : ''}>${escaparHtmlForecast(k.nombre)}</option>`).join('');
+                html += `<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 10px;">
+                    <div class="form-group" style="margin-bottom: 0;"><label>Cantidad:${etiqueta(c.origen && c.origen.cantidad)}</label><select id="colCantidadForecast" onchange="cambiarColumnaForecast()">${opciones(c.letra_cantidad, false)}</select></div>
+                    <div class="form-group" style="margin-bottom: 0;"><label>Fecha de entrega:${etiqueta(c.origen && c.origen.fecha)}</label><select id="colFechaForecast" onchange="cambiarColumnaForecast()">${opciones(c.letra_fecha, true)}</select></div>
+                </div>`;
+            } else if (c.formato === 'columnas_por_fecha') {
+                html += `<div style="margin-bottom: 10px;">Formato de una columna por semana: ${escaparHtmlForecast(c.fecha || '')}.</div>`;
+            }
+            if (r.muestra && r.muestra.length) {
+                html += `<div class="table-wrap"><table><thead><tr><th>Cliente</th><th>Proyecto</th><th>Cantidad</th><th>Entrega</th><th>Planta</th></tr></thead><tbody>${r.muestra.map(m => `<tr><td>${escaparHtmlForecast(m.cliente)}</td><td>${escaparHtmlForecast(m.proyecto)}</td><td>${fmt(m.cantidad)}</td><td>${escaparHtmlForecast(formatearFechaForecast(m.fecha_entrega))}</td><td>${escaparHtmlForecast(m.planta || 'N/A')}</td></tr>`).join('')}</tbody></table></div>`;
+                html += `<div style="margin-top: 6px; color: var(--text-muted);">${r.total_validos > r.muestra.length ? `Se muestran ${r.muestra.length} de ${fmt(r.total_validos)} renglones.` : `${fmt(r.total_validos)} ${r.total_validos === 1 ? 'renglón' : 'renglones'}.`}</div>`;
+            }
+            if (r.total_omitidas) html += `<div style="margin-top: 8px; color: var(--warning); font-weight: 700;">${r.total_omitidas === 1 ? '1 renglón no se pudo leer' : `${fmt(r.total_omitidas)} renglones no se pudieron leer`}:</div>` + listaFilasConProblema(r.omitidas, r.total_omitidas);
+            html += r.total_validos
+                ? `<button type="button" onclick="importarForecastExcel()" class="btn-primary" style="margin-top: 12px; width: 100%; padding: 12px 18px;">Importar ${fmt(r.total_validos)} ${r.total_validos === 1 ? 'renglón' : 'renglones'} (${fmt(r.proyectos)} ${r.proyectos === 1 ? 'proyecto' : 'proyectos'})</button>`
+                : '<div style="margin-top: 10px; font-weight: 700; color: #f87171;">No hay renglones válidos con estas columnas. Elige otras.</div>';
+            caja.innerHTML = html;
+            caja.style.display = 'block';
+            document.getElementById('btnImportarForecast').textContent = 'Volver a revisar';
+        }
+
+        function cambiarColumnaForecast() {
+            const cant = document.getElementById('colCantidadForecast');
+            const fecha = document.getElementById('colFechaForecast');
+            columnasElegidasForecast = { cantidad: cant ? cant.value : undefined, fecha: fecha ? fecha.value : undefined };
+            revisarForecastExcel();
+        }
+
+        // ---------- Cantidad sugerida (modelo que aprende del uso) ----------
+        async function cargarSugeridos() {
+            const tbody = document.getElementById('tablaSugeridoBody');
+            const resumen = document.getElementById('resumenSugerido');
+            if (!tbody || !esAdminActivo()) return;
+            const semanas = (document.getElementById('semanasSugerido') || {}).value || 3;
+            try {
+                const r = await fetchForecast(`/api/planeacion/sugerido?semanas=${encodeURIComponent(semanas)}`);
+                if (!esAdminActivo()) return;
+                const fmt = (n) => Number(n || 0).toLocaleString('es-MX');
+                const lista = r.sugeridos || [];
+                const faltan = lista.filter(x => x.estado === 'FALTA');
+                resumen.innerHTML = lista.length
+                    ? `<div style="font-size: 13px; font-weight: 700; margin-bottom: 8px; color: ${faltan.length ? '#f87171' : 'var(--kpa-green)'};">${faltan.length ? `${faltan.length} ${faltan.length === 1 ? 'componente necesita' : 'componentes necesitan'} más piezas para cubrir las siguientes ${r.semanas} semanas (desde la semana ${r.semana_actual}).` : `El WIP cubre lo que se espera para las siguientes ${r.semanas} semanas.`}</div>`
+                    : '';
+                if (r.sin_receta && r.sin_receta.length) resumen.innerHTML += `<div style="font-size: 12px; color: var(--warning); margin-bottom: 8px;">Sin receta en el Master (no se pueden calcular): ${r.sin_receta.slice(0, 10).map(escaparHtmlForecast).join(', ')}${r.sin_receta.length > 10 ? ` y ${r.sin_receta.length - 10} más` : ''}.</div>`;
+                if (!lista.length) { tbody.innerHTML = '<tr><td colspan="7" style="text-align: center;">Todavía no hay forecast ni consumo para calcular. Registra forecast y movimientos y aquí aparecerá la sugerencia.</td></tr>'; return; }
+                const colorEstado = { FALTA: '#f87171', CUBIERTO: 'var(--kpa-green)', SOBRA: 'var(--warning)' };
+                const textoConf = { APRENDIENDO: 'Aprendiendo', MEDIA: 'Media', ALTA: 'Alta' };
+                tbody.innerHTML = lista.map(x => {
+                    const aprendido = x.sin_consumo
+                        ? 'Aún no hay salidas a producción, usa el forecast tal cual'
+                        : x.semanas_con_forecast > 0
+                        ? `Se usa el ${Math.round(x.factor * 100)}% de lo pronosticado`
+                        : (x.consumo_semanal > 0 ? 'Sin forecast previo, usa el consumo real' : 'Aún sin historia, usa el forecast tal cual');
+                    const dif = x.diferencia < 0 ? `Faltan ${fmt(-x.diferencia)}` : (x.estado === 'SOBRA' ? `Sobran ${fmt(x.diferencia)}` : 'Cubierto');
+                    return `<tr>
+                        <td><strong>${escaparHtmlForecast(x.proyecto)}</strong><div style="font-size: 12px; color: var(--text-muted);">${escaparHtmlForecast(x.componente || '')}</div></td>
+                        <td>${fmt(x.forecast_horizonte)}<div style="font-size: 11px; color: var(--text-muted);">${x.semanas.map(s => `S${s.semana}: ${fmt(s.forecast)}`).join(' · ')}</div></td>
+                        <td style="font-size: 12px;">${aprendido}<div style="color: var(--text-muted);">Consumo real: ${fmt(x.consumo_semanal)} por semana</div></td>
+                        <td><strong style="font-size: 15px;">${fmt(x.sugerido)}</strong>${x.colchon ? `<div style="font-size: 11px; color: var(--text-muted);">incluye ${fmt(x.colchon)} de colchón</div>` : ''}</td>
+                        <td>${fmt(x.existencia)}</td>
+                        <td><strong style="color: ${colorEstado[x.estado]};">${dif}</strong></td>
+                        <td style="font-size: 12px;">${textoConf[x.confianza] || x.confianza}<div style="color: var(--text-muted);">${x.semanas_historia} ${x.semanas_historia === 1 ? 'semana' : 'semanas'} de datos</div></td>
+                    </tr>`;
+                }).join('');
+            } catch (e) {
+                tbody.innerHTML = `<tr><td colspan="7" style="text-align: center;">${escaparHtmlForecast(e.message)}</td></tr>`;
+                resumen.innerHTML = '';
+            }
+        }
+
         async function cargarForecast() {
             cargarRequerimientos();
+            cargarSugeridos();
             const tbody = document.getElementById('tablaForecastBody');
             if (!tbody || !esAdminActivo()) return;
             tbody.innerHTML = '<tr><td colspan="8" style="text-align: center;">Cargando forecast</td></tr>';

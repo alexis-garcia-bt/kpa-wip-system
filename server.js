@@ -2226,29 +2226,104 @@ const leerEncabezado = (req, nombre) => {
     try { return decodeURIComponent(req.get(nombre) || '').replace(/[\r\n\t]/g, ' ').trim(); } catch (_) { return ''; }
 };
 
+// Memoria del formato de cada cliente: qué encabezado trae la cantidad y la fecha en su Excel.
+// Se guarda al importar (lo detectado o lo que el administrador corrigió a mano) y se usa la siguiente vez.
+db.query(`
+    CREATE TABLE IF NOT EXISTS forecast_perfiles_cliente (
+        cliente           VARCHAR(120) NOT NULL PRIMARY KEY,
+        enc_cantidad      VARCHAR(120) NULL,
+        enc_fecha         VARCHAR(120) NULL,
+        corregido_manual  TINYINT(1)   NOT NULL DEFAULT 0,
+        veces_usado       INT          NOT NULL DEFAULT 0,
+        actualizado_en    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+`, (err) => {
+    if (err) console.log("Nota forecast_perfiles_cliente:", err.message);
+    else console.log(" [KPA BD]: Tabla 'forecast_perfiles_cliente' verificada.");
+});
+
+const cargarPerfilCliente = (cliente, cb) => {
+    if (!cliente) return cb(null);
+    db.query("SELECT enc_cantidad, enc_fecha, corregido_manual, veces_usado FROM forecast_perfiles_cliente WHERE cliente = ?", [cliente], (err, filas) => {
+        if (err) { console.log(" [KPA Forecast] perfil:", err.message); return cb(null); }
+        cb(filas && filas[0] ? filas[0] : null);
+    });
+};
+
+// Columnas elegidas a mano en la vista previa: {"cantidad":"F","fecha":"H"} (fecha "" = usar la capturada)
+const leerColumnasElegidas = (req) => {
+    const crudo = leerEncabezado(req, 'X-Forecast-Columnas');
+    if (!crudo) return null;
+    try {
+        const o = JSON.parse(crudo);
+        const out = {};
+        if (o && typeof o.cantidad === 'string' && /^[A-Z]{1,3}$/i.test(o.cantidad)) out.cantidad = o.cantidad.toUpperCase();
+        if (o && typeof o.fecha === 'string' && (o.fecha === '' || /^[A-Z]{1,3}$/i.test(o.fecha))) out.fecha = o.fecha.toUpperCase();
+        return Object.keys(out).length ? out : null;
+    } catch (_) { return null; }
+};
+
 app.post('/api/forecast/importar', soloAdmin, express.raw({ type: () => true, limit: '15mb' }), (req, res) => {
     if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Selecciona el archivo Excel (.xlsx) del cliente.' });
     const cliente = leerEncabezado(req, 'X-Forecast-Cliente');
     const fecha = leerEncabezado(req, 'X-Forecast-Fecha').slice(0, 10);
     const planta = leerEncabezado(req, 'X-Forecast-Planta');
+    const vistaPrevia = leerEncabezado(req, 'X-Forecast-Vista-Previa') === '1';
+    const elegidas = leerColumnasElegidas(req);
     if (fecha && limpiarForecast({ fecha_entrega: fecha }, true).error) return res.status(400).json({ error: 'La fecha de entrega no es válida.' });
+    const defaults = { cliente, fecha_entrega: fecha, planta };
 
-    let lectura;
-    try {
-        lectura = leerForecastExcel(req.body, { cliente, fecha_entrega: fecha, planta });
-    } catch (e) {
-        if (!(e instanceof ErrorForecastExcel)) console.log(" [KPA Forecast] Error al leer Excel:", e.message);
-        return res.status(400).json({ error: e instanceof ErrorForecastExcel ? e.message : 'No se pudo leer el archivo. Revisa que sea un Excel .xlsx.' });
-    }
+    const leer = (opciones) => {
+        try {
+            return { lectura: leerForecastExcel(req.body, defaults, opciones) };
+        } catch (e) {
+            if (!(e instanceof ErrorForecastExcel)) console.log(" [KPA Forecast] Error al leer Excel:", e.message);
+            return { error: e instanceof ErrorForecastExcel ? e.message : 'No se pudo leer el archivo. Revisa que sea un Excel .xlsx.' };
+        }
+    };
+    const preferidasDe = (perfil) => perfil ? { cantidad: perfil.enc_cantidad, fecha: perfil.enc_fecha } : null;
+
+    // Cliente para la memoria: el capturado o, si el Excel trae uno solo, ese
+    const clienteUnico = (lectura) => {
+        if (cliente) return limpiarClave(cliente, 120);
+        const set = new Set((lectura.registros || []).map(r => r.cliente).filter(Boolean));
+        return set.size === 1 ? [...set][0] : '';
+    };
+
+    cargarPerfilCliente(cliente ? limpiarClave(cliente, 120) : '', (perfilCapturado) => {
+        let r = leer({ columnas: elegidas, preferidas: elegidas ? null : preferidasDe(perfilCapturado) });
+        let perfil = perfilCapturado;
+        const seguir = () => {
+            if (r.error) return res.status(400).json({ error: r.error });
+            procesarImportacion(req, res, r.lectura, { vistaPrevia, elegidas, perfil, clienteMemoria: clienteUnico(r.lectura) });
+        };
+        // Sin cliente capturado: si el Excel trae un solo cliente con formato recordado, se vuelve a leer con su memoria
+        if (perfil || elegidas || r.error || cliente) return seguir();
+        const c = clienteUnico(r.lectura);
+        if (!c) return seguir();
+        cargarPerfilCliente(c, (p) => {
+            if (p) { const r2 = leer({ preferidas: preferidasDe(p) }); if (!r2.error) { r = r2; perfil = p; } }
+            seguir();
+        });
+    });
+});
+
+function procesarImportacion(req, res, lectura, { vistaPrevia, elegidas, perfil, clienteMemoria }) {
     const a = lectura.analisis;
     const columnas = {
         hoja: lectura.hoja,
         fila_encabezados: a.filaEncabezados,
+        formato: a.formato,
         proyecto: lectura.nombreCol(a.colProyecto),
         cantidad: a.colCantidad ? lectura.nombreCol(a.colCantidad) : null,
         fecha: a.colFecha ? lectura.nombreCol(a.colFecha) : (a.colsPorFecha ? `${a.colsPorFecha.length} columnas con fecha en el encabezado` : null),
         cliente: a.colCliente ? lectura.nombreCol(a.colCliente) : null,
-        planta: lectura.planta
+        planta: lectura.planta,
+        letra_cantidad: a.colCantidad || null,
+        letra_fecha: a.colFecha || '',
+        origen: lectura.origen || { cantidad: 'auto', fecha: 'auto' },
+        cliente_memoria: clienteMemoria || null,
+        formato_recordado: !!perfil
     };
     const omitidas = lectura.omitidas.slice();
 
@@ -2260,10 +2335,27 @@ app.post('/api/forecast/importar', soloAdmin, express.raw({ type: () => true, li
         validos.push(datos);
     }
     omitidas.sort((x, y) => x.fila - y.fila);
+
+    if (vistaPrevia) {
+        // No guarda nada: muestra qué columnas se usarían y los primeros renglones para revisarlos
+        return res.json({
+            vista_previa: true,
+            columnas,
+            candidatos: a.formato === 'simple' ? lectura.candidatos : [],
+            muestra: validos.slice(0, 10),
+            total_validos: validos.length,
+            proyectos: new Set(validos.map(v => v.proyecto)).size,
+            omitidas: omitidas.slice(0, 20).map(o => o.mensaje),
+            total_omitidas: omitidas.length,
+            filas_leidas: lectura.filasLeidas
+        });
+    }
+
     if (!validos.length) {
         return res.status(400).json({
-            error: 'No se encontró ningún renglón de forecast válido en el Excel. Revisa las filas marcadas o avísale al administrador.',
+            error: 'No se encontró ningún renglón de forecast válido en el Excel. Revisa las filas marcadas o elige las columnas correctas.',
             columnas,
+            candidatos: a.formato === 'simple' ? lectura.candidatos : [],
             omitidas: omitidas.slice(0, 20).map(o => o.mensaje),
             total_omitidas: omitidas.length
         });
@@ -2280,9 +2372,23 @@ app.post('/api/forecast/importar', soloAdmin, express.raw({ type: () => true, li
             if (!existentes.has(v.proyecto) && existentes.has(conCeros(v.proyecto))) v.proyecto = conCeros(v.proyecto);
             v.nota = existentes.has(v.proyecto) ? null : NOTA_PROYECTO_NO_ENCONTRADO;
         });
-        guardarForecastImportado(req, res, validos, omitidas, columnas, lectura.filasLeidas);
+        guardarForecastImportado(req, res, validos, omitidas, columnas, lectura.filasLeidas, () => {
+            // Aprende el formato de este cliente para la próxima vez (solo formato de una columna de cantidad)
+            if (!clienteMemoria || a.formato !== 'simple' || !a.colCantidad) return;
+            const encCant = lectura.encabezadoDe(a.colCantidad);
+            const encFecha = a.colFecha ? lectura.encabezadoDe(a.colFecha) : '';
+            if (!encCant) return; // sin encabezado no hay forma de reconocer la columna la próxima vez
+            db.query(
+                `INSERT INTO forecast_perfiles_cliente (cliente, enc_cantidad, enc_fecha, corregido_manual, veces_usado)
+                 VALUES (?, ?, ?, ?, 1)
+                 ON DUPLICATE KEY UPDATE enc_cantidad = VALUES(enc_cantidad), enc_fecha = VALUES(enc_fecha),
+                     corregido_manual = GREATEST(corregido_manual, VALUES(corregido_manual)), veces_usado = veces_usado + 1`,
+                [clienteMemoria, encCant.slice(0, 120), encFecha.slice(0, 120), elegidas ? 1 : 0],
+                (err) => { if (err) console.log(" [KPA Forecast] No se guardó el formato del cliente:", err.message); }
+            );
+        });
     });
-});
+}
 
 // "Se importaron 12 proyectos, asignados a 3 plantas diferentes". Cuenta proyectos distintos (no renglones);
 // N/A no cuenta como planta y se menciona aparte. plantas: [{ planta, proyectos }] para el detalle.
@@ -2312,7 +2418,7 @@ function resumenImportacion(nuevos) {
 
 // Inserta los renglones importados. Los que ya están registrados igual (mismo cliente, proyecto, fecha y cantidad, ACTIVO)
 // se omiten para que subir dos veces el mismo archivo no duplique el requerimiento.
-function guardarForecastImportado(req, res, validos, omitidas, columnas, filasLeidas) {
+function guardarForecastImportado(req, res, validos, omitidas, columnas, filasLeidas, alGuardar) {
     const claves = validos.map(v => [v.cliente, v.proyecto, v.fecha_entrega]);
     db.query(
         "SELECT cliente, proyecto, DATE_FORMAT(fecha_entrega, '%Y-%m-%d') AS fecha_entrega, cantidad, planta FROM forecast_clientes WHERE estado = 'ACTIVO' AND (cliente, proyecto, fecha_entrega) IN (?)",
@@ -2347,12 +2453,13 @@ function guardarForecastImportado(req, res, validos, omitidas, columnas, filasLe
                     total_omitidas: omitidas.length
                 });
             };
-            if (!nuevos.length) return responder();
+            if (!nuevos.length) { if (alGuardar) alGuardar(); return responder(); }
             db.query(
                 "INSERT INTO forecast_clientes (cliente, proyecto, cantidad, fecha_entrega, estado, planta, nota) VALUES ?",
                 [nuevos.map(v => [v.cliente, v.proyecto, v.cantidad, v.fecha_entrega, 'ACTIVO', v.planta, v.nota])],
                 (errIns) => {
                     if (errIns) { console.log(" [KPA Forecast]", errIns.message); return res.status(500).json({ error: 'No se pudo guardar el forecast. No se importó nada; intenta de nuevo en unos minutos.' }); }
+                    if (alGuardar) alGuardar();
                     responder();
                 }
             );
@@ -2672,6 +2779,47 @@ app.get('/api/planeacion/calcular', soloAdmin, (req, res) => {
             const fecha = String(req.query.fecha_entrega || '').slice(0, 10);
             const { forecasts } = calcularRequerimientos([{ id: null, proyecto, cantidad, fecha_entrega: fecha }], recetas, stock);
             res.json(forecasts[0]);
+        });
+    });
+});
+
+// ======================================================================
+// CANTIDAD SUGERIDA QUE APRENDE DEL USO (modeloPlaneacion.js) · SOLO ADMIN
+// Junta el forecast (× receta) de todas las semanas y lo que de verdad salió del WIP a PRODUCCIÓN.
+// Aprende cuánto se usa realmente por cada pieza pronosticada y sugiere cuánto tener para las siguientes N semanas.
+// Se recalcula en cada consulta, así que cada movimiento y cada forecast nuevo ya cuentan.
+// ======================================================================
+const { calcularSugeridos } = require('./modeloPlaneacion');
+
+app.get('/api/planeacion/sugerido', soloAdmin, (req, res) => {
+    const semanas = Math.min(Math.max(parseInt(req.query.semanas, 10) || 3, 2), 4);
+    db.query("SELECT id, proyecto, cantidad, DATE_FORMAT(fecha_entrega, '%Y-%m-%d') AS fecha_entrega, estado FROM forecast_clientes WHERE estado <> 'CANCELADO'", (errF, forecasts) => {
+        if (errF) return errorInterno(res, errF);
+        cargarRecetas([...new Set((forecasts || []).map(f => f.proyecto))], (errR, recetas) => {
+            if (errR) return errorInterno(res, errR);
+            const requerimientos = [];
+            (forecasts || []).forEach(f => (recetas[f.proyecto] || []).forEach(r => requerimientos.push({
+                clave: `${f.proyecto}-${r.componente}`, proyecto: f.proyecto, componente: r.componente,
+                piezas: f.cantidad * r.cantidad_por_unidad, fecha_entrega: f.fecha_entrega, estado: f.estado
+            })));
+            // Consumo real: SALIDAS del WIP con destino PRODUCCIÓN (las de embarques o basura no cuentan)
+            db.query(
+                "SELECT proyecto, piezas, fecha_hora FROM movimientos WHERE tipo_movimiento = 'SALIDA' AND ubicacion_destino LIKE '%PRODUCCI%' AND fecha_hora >= DATE_SUB(NOW(), INTERVAL 400 DAY)",
+                (errC, salidas) => {
+                    if (errC) return errorInterno(res, errC);
+                    existenciasWip((errS, stock) => {
+                        if (errS) return errorInterno(res, errS);
+                        const consumos = (salidas || []).map(m => ({
+                            clave: String(m.proyecto || '').toUpperCase().trim(),
+                            piezas: parseInt(m.piezas, 10) || 0,
+                            fecha: m.fecha_hora
+                        }));
+                        const r = calcularSugeridos({ consumos, requerimientos, stock, hoy: new Date(), semanas });
+                        r.sin_receta = [...new Set((forecasts || []).filter(f => f.estado === 'ACTIVO' && !(recetas[f.proyecto] || []).length).map(f => f.proyecto))];
+                        res.json(r);
+                    });
+                }
+            );
         });
     });
 });
