@@ -161,12 +161,55 @@ function analizarHoja(filas) {
     };
 }
 
+// Ajusta las columnas detectadas (solo formato simple):
+//   opciones.columnas  = { cantidad: 'F', fecha: 'H' | '' }  elegidas a mano por el administrador ('' en fecha = usar la capturada)
+//   opciones.preferidas = { cantidad: 'QTY', fecha: 'ETA' | '' } encabezados que se usaron la última vez con ese cliente (memoria)
+// a.origen dice de dónde salió cada columna: 'auto' (detectada), 'memoria' (formato aprendido del cliente) o 'manual'.
+function ajustarColumnas(a, opciones) {
+    a.origen = { cantidad: 'auto', fecha: 'auto' };
+    if (!opciones || a.formato !== 'simple') return;
+    const conDatos = (l) => !!l && l !== a.colProyecto && a.filasDatos.some(f => f.celdas[l] != null && f.celdas[l] !== '');
+    const porEncabezado = (e) => {
+        const buscado = enc(e);
+        if (!buscado) return null;
+        return Object.keys(a.encabezados).find(l => l !== a.colProyecto && enc(a.encabezados[l]) === buscado) || null;
+    };
+    for (const campo of ['cantidad', 'fecha']) {
+        const llave = campo === 'cantidad' ? 'colCantidad' : 'colFecha';
+        const elegida = opciones.columnas ? opciones.columnas[campo] : undefined;
+        if (elegida !== undefined && elegida !== null) {
+            if (campo === 'fecha' && elegida === '') { a[llave] = null; a.origen[campo] = 'manual'; }
+            else if (conDatos(String(elegida).toUpperCase())) { a[llave] = String(elegida).toUpperCase(); a.origen[campo] = 'manual'; }
+            continue;
+        }
+        const pref = opciones.preferidas ? opciones.preferidas[campo] : undefined;
+        if (pref === undefined || pref === null) continue;
+        if (campo === 'fecha' && pref === '') {
+            if (a[llave]) { a[llave] = null; a.origen[campo] = 'memoria'; }
+            continue;
+        }
+        const letra = porEncabezado(pref);
+        if (letra && conDatos(letra) && letra !== a[llave]) { a[llave] = letra; a.origen[campo] = 'memoria'; }
+        else if (letra && letra === a[llave]) a.origen[campo] = 'memoria';
+    }
+}
+
+// Columnas que el administrador puede elegir (las que traen algo en las filas con proyecto)
+function candidatosDe(a) {
+    const letras = new Set();
+    a.filasDatos.forEach(f => Object.keys(f.celdas).forEach(l => { if (l !== a.colProyecto) letras.add(l); }));
+    const nombreCol = nombreColDe(a);
+    return [...letras].sort((x, y) => x.length - y.length || x.localeCompare(y))
+        .map(l => ({ letra: l, nombre: nombreCol(l), encabezado: enc(a.encabezados[l]) }));
+}
+
 /**
  * @param {Buffer} buffer  archivo .xlsx
  * @param {{ cliente?: string, fecha_entrega?: string, planta?: string }} defaults  valores capturados en pantalla
+ * @param {{ columnas?: object, preferidas?: object }} opciones  columnas elegidas a mano o recordadas del cliente
  * @returns {{ hoja, analisis, registros: [{fila, cliente, proyecto, cantidad, fecha_entrega, planta}], omitidas: [{fila, mensaje}], filasLeidas, planta }}
  */
-function leerForecastExcel(buffer, defaults = {}) {
+function leerForecastExcel(buffer, defaults = {}, opciones = null) {
     let libro;
     try {
         libro = leerLibroXlsx(buffer);
@@ -187,6 +230,7 @@ function leerForecastExcel(buffer, defaults = {}) {
     const plantasHojas = new Set(analizadas.map(h => h.plantaHoja));
     const porPlanta = analizadas.length > 1 && analizadas.every(h => h.plantaHoja) && plantasHojas.size === analizadas.length;
     const hojas = porPlanta ? analizadas : [mejor];
+    hojas.forEach(h => ajustarColumnas(h.analisis, opciones));
 
     const registros = [];
     const omitidas = [];
@@ -200,6 +244,7 @@ function leerForecastExcel(buffer, defaults = {}) {
     const a = mejor.analisis;
     return {
         hoja: hojas.map(h => h.hoja).join(', '), analisis: a, nombreCol: nombreColDe(a), registros, omitidas, filasLeidas,
+        candidatos: candidatosDe(a), origen: a.origen, encabezadoDe: (l) => (l ? enc(a.encabezados[l]) : ''),
         planta: descripcionPlanta(hojas) || (registros.some(r => r.planta !== 'N/A' && r.planta !== texto(defaults.planta).toUpperCase()) ? 'texto de las filas' : null)
     };
 }
