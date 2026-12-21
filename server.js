@@ -50,7 +50,13 @@ const dbConfig = {
     connectTimeout: 20000,
     waitForConnections: true,
     connectionLimit: 2,
-    queueLimit: 0
+    queueLimit: 0,
+    // Mantiene vivas las conexiones y suelta las que llevan rato sin usarse, antes de que
+    // Clever Cloud las corte por su cuenta y el servidor intente usar una conexión muerta.
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 10000,
+    maxIdle: 1,
+    idleTimeout: 60000
 };
 
 
@@ -67,6 +73,22 @@ app.get('/', (req, res) => {
 
 // Usamos un pool en lugar de una conexión única para evitar fugas de memoria RAM
 const db = mysql.createPool(dbConfig);
+
+// Si la base de datos corta una conexión, solo se registra: el pool abre otra en la siguiente consulta.
+db.on('connection', (conexion) => {
+    conexion.on('error', (err) => {
+        console.error(' [KPA Base de Datos]: Conexión cerrada por el servidor:', err.code || err.message);
+    });
+});
+
+// Red de seguridad: un error inesperado en una ruta no debe tumbar todo el servidor.
+// Sin esto, Render reinicia el proceso y mientras tanto responde 503 (y cron-job.org cuenta fallas).
+process.on('uncaughtException', (err) => {
+    console.error(' [KPA Servidor]: Error no controlado (el servidor sigue arriba):', err && err.stack || err);
+});
+process.on('unhandledRejection', (motivo) => {
+    console.error(' [KPA Servidor]: Promesa rechazada sin manejar (el servidor sigue arriba):', motivo && motivo.stack || motivo);
+});
 let estaConectado = true;
 
 // Verificamos la conexión inicial del pool
@@ -2988,6 +3010,13 @@ function reiniciarContadores(tablas, cb) {
     };
     siguiente(0);
 }
+
+// Manejador final de errores de Express: responde 500 en lugar de dejar la petición colgada.
+app.use((err, req, res, next) => {
+    console.error(' [KPA Servidor]: Error en ' + req.method + ' ' + req.originalUrl + ':', err && err.stack || err);
+    if (res.headersSent) return next(err);
+    res.status(500).json({ error: 'Error interno del servidor' });
+});
 
 const PUERTO = process.env.PORT || 3000;
 app.listen(PUERTO, () => {
